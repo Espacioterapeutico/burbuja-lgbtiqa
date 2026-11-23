@@ -728,7 +728,9 @@ export function App() {
             if (!statsByPin[otherKey]) {
               statsByPin[otherKey] = {
                 unreadCount: 0,
-                lastMessage: m.text || (m.image_url ? '📷 Foto' : m.audio_url ? '🎤 Nota de voz' : ''),
+                lastMessage: m.text?.startsWith('[VIEW_ONCE]')
+                  ? '① Foto para ver una sola vez'
+                  : (m.text || (m.image_url ? '📷 Foto' : m.audio_url ? '🎤 Nota de voz' : '')),
                 lastMessageTime: m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
               };
             }

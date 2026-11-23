@@ -41,19 +41,21 @@ interface DirectChatModalProps {
  * - Check adentro: Enviado
  * - Sobrecito abierto adentro: Recibido / entregado
  */
-const MessageStatusBubble: React.FC<{ status?: 'sending' | 'sent' | 'delivered' }> = ({ status = 'delivered' }) => {
+const MessageStatusBubble: React.FC<{ status?: 'sending' | 'sent' | 'delivered' | 'failed' }> = ({ status = 'delivered' }) => {
   const label =
     status === 'sending'
       ? 'Burbuja: No enviado aún (Reloj)'
       : status === 'sent'
       ? 'Burbuja: Mensaje enviado (Check)'
+      : status === 'failed'
+      ? 'Burbuja: No se pudo enviar'
       : 'Burbuja: Mensaje recibido (Sobrecito abierto)';
 
   return (
     <span title={label} className="inline-flex items-center">
       <svg
         viewBox="0 0 20 20"
-        className="w-3.5 h-3.5 inline-block shrink-0 ml-1 text-pink-200/90"
+        className={`w-3.5 h-3.5 inline-block shrink-0 ml-1 ${status === 'failed' ? 'text-rose-300' : 'text-pink-200/90'}`}
         fill="none"
         stroke="currentColor"
         strokeLinecap="round"
@@ -82,6 +84,14 @@ const MessageStatusBubble: React.FC<{ status?: 'sending' | 'sent' | 'delivered' 
             <path d="M6 10v4.2h8v-4.2" strokeWidth="1.1" />
             <path d="M6 10l4 2.8 4-2.8" strokeWidth="1" />
             <path d="M6 10l4-2.6 4 2.6" strokeWidth="1.1" />
+          </>
+        )}
+
+        {status === 'failed' && (
+          /* ⚠️ Error al enviar */
+          <>
+            <path d="M10 7.5v3" strokeWidth="1.2" />
+            <circle cx="10" cy="12.5" r="0.6" fill="currentColor" />
           </>
         )}
       </svg>
@@ -175,22 +185,29 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
       .order('created_at', { ascending: true })
       .then(({ data, error }) => {
         if (!error && data && data.length > 0) {
-          const mapped: ChatMessage[] = data.map((m: any) => ({
-            id: m.id,
-            communityId: directChatId,
-            senderName: m.sender_name,
-            senderAvatar: m.sender_avatar || '/logo.svg',
-            senderPronouns: m.sender_pronouns || '',
-            text: m.text,
-            isZump: !!m.is_zump || m.text === '⚡ ¡ZUMBIDO!',
-            isViewOnce: !!m.is_view_once,
-            isViewed: !!m.is_viewed,
-            deliveryStatus: 'delivered',
-            timestamp: m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Ahora',
-            audioUrl: m.audio_url,
-            audioDurationSeconds: m.audio_duration_seconds,
-            imageUrl: m.image_url
-          }));
+          const mapped: ChatMessage[] = data.map((m: any) => {
+            const isIncomingZump = !!m.is_zump || m.text === '⚡ ¡ZUMBIDO!';
+            const isViewOnce = !!m.is_view_once || (m.image_url && m.image_url.startsWith('view_once:')) || (m.text && m.text.startsWith('[VIEW_ONCE]'));
+            const cleanImageUrl = m.image_url?.startsWith('view_once:') ? m.image_url.replace('view_once:', '') : m.image_url;
+            const cleanText = m.text?.startsWith('[VIEW_ONCE]') ? m.text.replace('[VIEW_ONCE]', '').trim() : m.text;
+
+            return {
+              id: m.id,
+              communityId: directChatId,
+              senderName: m.sender_name,
+              senderAvatar: m.sender_avatar || '/logo.svg',
+              senderPronouns: m.sender_pronouns || '',
+              text: cleanText,
+              isZump: isIncomingZump,
+              isViewOnce: isViewOnce,
+              isViewed: !!m.is_viewed,
+              deliveryStatus: 'delivered',
+              timestamp: m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Ahora',
+              audioUrl: m.audio_url,
+              audioDurationSeconds: m.audio_duration_seconds,
+              imageUrl: cleanImageUrl
+            };
+          });
           setChatList(mapped);
           try {
             localStorage.setItem(`burbuja_dm_${directChatId}`, JSON.stringify(mapped));
@@ -224,21 +241,25 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
               setTimeout(() => setIsZumping(false), 700);
             }
 
+            const isViewOnce = !!m.is_view_once || (m.image_url && m.image_url.startsWith('view_once:')) || (m.text && m.text.startsWith('[VIEW_ONCE]'));
+            const cleanImageUrl = m.image_url?.startsWith('view_once:') ? m.image_url.replace('view_once:', '') : m.image_url;
+            const cleanText = m.text?.startsWith('[VIEW_ONCE]') ? m.text.replace('[VIEW_ONCE]', '').trim() : m.text;
+
             const incoming: ChatMessage = {
               id: m.id,
               communityId: directChatId,
               senderName: m.sender_name,
               senderAvatar: m.sender_avatar || '/logo.svg',
               senderPronouns: m.sender_pronouns || '',
-              text: m.text,
+              text: cleanText,
               isZump: isIncomingZump,
-              isViewOnce: !!m.is_view_once,
+              isViewOnce: isViewOnce,
               isViewed: !!m.is_viewed,
               deliveryStatus: 'delivered',
               timestamp: m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Ahora',
               audioUrl: m.audio_url,
               audioDurationSeconds: m.audio_duration_seconds,
-              imageUrl: m.image_url
+              imageUrl: cleanImageUrl
             };
 
             setChatList(prev => {
@@ -413,21 +434,32 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
     setAttachedPhoto(null);
     setIsViewOnceSelected(false);
 
-    // Guardar en Supabase y actualizar a estado 'sent' (check)
-    supabase.from('chat_messages').insert([{
+    // Guardar en Supabase (solo columnas que existen en la tabla) y actualizar a estado 'sent' (check)
+    const dbPayload: any = {
       id: newMsg.id,
       community_id: directChatId,
       sender_name: newMsg.senderName,
       sender_avatar: newMsg.senderAvatar,
       sender_pronouns: newMsg.senderPronouns,
-      text: newMsg.text,
-      image_url: newMsg.imageUrl,
-      is_view_once: newMsg.isViewOnce
-    }]).then(() => {
-      setChatList(prev =>
-        prev.map(m => (m.id === newMsg.id ? { ...m, deliveryStatus: 'sent' } : m))
-      );
-    });
+      text: newMsg.isViewOnce ? `[VIEW_ONCE] ${newMsg.text}` : newMsg.text,
+      image_url: newMsg.isViewOnce && newMsg.imageUrl ? `view_once:${newMsg.imageUrl}` : (newMsg.imageUrl || null)
+    };
+
+    supabase
+      .from('chat_messages')
+      .insert([dbPayload])
+      .then(({ error }) => {
+        if (error) {
+          console.error('Error enviando mensaje a Supabase:', error);
+          setChatList(prev =>
+            prev.map(m => (m.id === newMsg.id ? { ...m, deliveryStatus: 'failed' } : m))
+          );
+        } else {
+          setChatList(prev =>
+            prev.map(m => (m.id === newMsg.id ? { ...m, deliveryStatus: 'sent' } : m))
+          );
+        }
+      });
   };
 
   const handleCapturePhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -527,18 +559,18 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
       `}</style>
 
       {/* Header del Chat 1 a 1 */}
-      <div className="p-3.5 border-b border-slate-800 flex items-center justify-between bg-slate-900/90 relative z-30">
-        <div className="flex items-center gap-2.5">
+      <div className="p-3 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-900/95 backdrop-blur-md relative z-30 shrink-0">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-full text-slate-400 hover:text-white bg-slate-800 transition-colors"
+            className="p-1.5 rounded-full text-slate-400 hover:text-white bg-slate-800 transition-colors shrink-0 cursor-pointer active:scale-95"
             title="Volver"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
           
-          <div className="relative">
+          <div className="relative shrink-0">
             <img
               src={contact.avatar}
               alt={contact.name}
@@ -547,26 +579,28 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
                 (e.target as HTMLImageElement).src = '/logo.svg';
               }}
             />
-            <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 border border-slate-900" />
+            <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border border-slate-900" />
           </div>
 
-          <div className="text-left">
-            <div className="flex items-center gap-1.5">
-              <h3 className="font-bold text-sm text-white">{contact.name}</h3>
+          <div className="min-w-0 flex-1 text-left">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h3 className="font-bold text-sm text-white truncate leading-tight">
+                {contact.name}
+              </h3>
               {isOfficialRecipient && (
-                <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-pink-500 text-white font-black uppercase tracking-wider">
-                  OFICIAL 🫧
+                <span className="shrink-0 text-[8px] px-1.5 py-0.5 rounded-full bg-pink-600 text-white font-black uppercase tracking-wider">
+                  OFICIAL
                 </span>
               )}
             </div>
-            <p className="text-[10px] text-emerald-400 font-mono">
-              {isOfficialRecipient ? 'Canal Oficial y Asistencia Comunitaria' : `Burbuja Conectada • ${contact.pin || 'En línea'}`}
+            <p className="text-[10px] text-emerald-400 font-medium truncate leading-tight mt-0.5">
+              {isOfficialRecipient ? 'Canal Oficial y Asistencia' : `Burbuja Conectada • ${contact.pin || 'En línea'}`}
             </p>
           </div>
         </div>
 
         {/* Botones de Cabecera: 3 Punticos + Cerrar */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1 shrink-0">
           {/* Menú de 3 Punticos */}
           <div className="relative">
             <button
@@ -682,7 +716,8 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
         )}
 
         {chatList.map((msg) => {
-          const isMe = msg.senderName === currentUser.name || (isAdmin && msg.senderName === 'Burbuja LGBTIQ');
+          const isSuperadminAccount = currentUser.pin === SUPERADMIN_PIN || currentUser.id === 'superadmin-root' || (currentUser.name && currentUser.name.includes('Fundador'));
+          const isMe = msg.senderName === currentUser.name || (isSuperadminAccount && msg.senderName === 'Burbuja LGBTIQ');
 
           // Banner especial de Zumbido
           if (msg.isZump || msg.text === '⚡ ¡ZUMBIDO!') {

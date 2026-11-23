@@ -171,7 +171,7 @@ export interface ChatMessage {
   imageUrl?: string; // Foto instantánea
   isViewOnce?: boolean; // Multimedia para ver una sola vez
   isViewed?: boolean; // Si la foto para ver una vez ya fue abierta
-  deliveryStatus?: 'sending' | 'sent' | 'delivered'; // Estado: reloj, check o sobrecito abierto
+  deliveryStatus?: 'sending' | 'sent' | 'delivered' | 'failed'; // Estado: reloj, check, sobrecito abierto o error
 }
 
 export interface UserReport {

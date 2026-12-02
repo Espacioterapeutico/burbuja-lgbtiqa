@@ -1773,7 +1773,7 @@ export function App() {
         excludePin: currentUser.pin,
         title: 'Burbuja LGBTIQA+',
         body: isZump
-          ? `¡Zump en la comunidad ${selectedCommunity.name}! ⚡`
+          ? `${currentUser.name} te ha enviado un zumbido ⚡`
           : `Tienes nuevos mensajes en la comunidad ${selectedCommunity.name}.`,
         type: isZump ? 'zump' : 'community_message',
         icon: '/bubble-notification-icon.svg',

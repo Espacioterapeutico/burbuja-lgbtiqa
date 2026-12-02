@@ -197,7 +197,9 @@ async function normalizeIncomingBody(rawBody) {
           targetPins: pins,
           excludePin: senderPin,
           title: 'Burbuja LGBTIQA+',
-          body: isZump ? '¡Te han enviado un Zump! ⚡' : 'Te ha llegado un mensaje privado.',
+          body: isZump
+            ? `${senderName || 'Alguien'} te ha enviado un zumbido ⚡`
+            : 'Te ha llegado un mensaje privado.',
           type: isZump ? 'zump' : 'direct_message',
           icon: '/bubble-notification-icon.svg',
           tag: `dm-${communityId}`,
@@ -221,7 +223,9 @@ async function normalizeIncomingBody(rawBody) {
         targetCommunityId: communityId,
         excludePin: senderPin,
         title: 'Burbuja LGBTIQA+',
-        body: `Tienes nuevos mensajes en la comunidad ${communityName}.`,
+        body: isZump
+          ? `${senderName || 'Alguien'} te ha enviado un zumbido ⚡`
+          : `Tienes nuevos mensajes en la comunidad ${communityName}.`,
         type: isZump ? 'zump' : 'community_message',
         icon: '/bubble-notification-icon.svg',
         tag: `comm-${communityId}`,

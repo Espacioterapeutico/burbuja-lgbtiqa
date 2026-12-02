@@ -146,6 +146,79 @@ async function resolveTargetTokens({ targetPins, targetCommunityId, excludePin, 
   return uniqueTokens;
 }
 
+async function normalizeIncomingBody(rawBody) {
+  // Soporte automático para Supabase Database Webhooks (INSERT en chat_messages o connection_requests)
+  if (rawBody && rawBody.type === 'INSERT' && rawBody.record && rawBody.table) {
+    const rec = rawBody.record;
+
+    if (rawBody.table === 'connection_requests') {
+      return {
+        targetPins: rec.to_user_pin ? [rec.to_user_pin] : [],
+        excludePin: rec.from_user_pin || '',
+        title: `🫧 ${rec.from_user_name || 'Alguien'} quiere conectar su burbuja`,
+        body: rec.intro_message || 'Tienes una nueva solicitud de conexión en Burbuja LGBTIQA+',
+        type: 'connection_request',
+        tag: `req-${rec.to_user_pin || 'general'}`,
+        senderPin: rec.from_user_pin || '',
+      };
+    }
+
+    if (rawBody.table === 'chat_messages') {
+      const communityId = String(rec.community_id || '');
+      const senderName = String(rec.sender_name || 'Burbuja LGBTIQA+');
+      const isZump = !!rec.is_zump || rec.text === '⚡ ¡ZUMBIDO!';
+      const textBody = isZump
+        ? 'Te ha enviado un ¡Zump! ⚡ en Burbuja LGBTIQA+'
+        : rec.audio_url
+        ? '🎙️ Te envió una nota de voz'
+        : String(rec.text || 'Nuevo mensaje').replace(/^\[VIEW_ONCE\]\s*/i, '');
+
+      // Buscar PIN del remitente para excluirlo y no auto-notificarlo
+      let senderPin = '';
+      if (senderName) {
+        const profRes = await supabaseFetch(
+          `profiles?select=pin&name=eq.${encodeURIComponent(senderName)}&limit=1`
+        );
+        if (profRes.ok) {
+          const profs = await profRes.json();
+          if (profs?.[0]?.pin) senderPin = String(profs[0].pin).toUpperCase().trim();
+        }
+      }
+
+      if (communityId.startsWith('dm_')) {
+        const pins = communityId
+          .slice(3)
+          .split('_')
+          .map((p) => p.toUpperCase().trim())
+          .filter(Boolean);
+        return {
+          targetPins: pins,
+          excludePin: senderPin,
+          title: isZump ? `⚡ ¡Zump de ${senderName}!` : `💬 ${senderName}`,
+          body: textBody,
+          type: isZump ? 'zump' : 'direct_message',
+          tag: `dm-${communityId}`,
+          communityId,
+          senderPin,
+        };
+      }
+
+      return {
+        targetCommunityId: communityId,
+        excludePin: senderPin,
+        title: isZump ? `⚡ ¡Zump de ${senderName}!` : `🫧 ${senderName}`,
+        body: textBody,
+        type: isZump ? 'zump' : 'community_message',
+        tag: `comm-${communityId}`,
+        communityId,
+        senderPin,
+      };
+    }
+  }
+
+  return rawBody || {};
+}
+
 export default async function handler(req, res) {
   if (req.method === 'OPTIONS') {
     res.setHeader('Access-Control-Allow-Origin', '*');
@@ -166,7 +239,8 @@ export default async function handler(req, res) {
       });
     }
 
-    const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
+    const rawBody = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
+    const body = await normalizeIncomingBody(rawBody);
     const {
       targetPins,
       targetCommunityId,

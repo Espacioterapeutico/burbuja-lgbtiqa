@@ -187,48 +187,71 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
       }
     } catch {}
 
-    // 2. Cargar historial real desde Supabase
-    supabase
-      .from('chat_messages')
-      .select('*')
-      .eq('community_id', directChatId)
-      .order('created_at', { ascending: true })
-      .then(({ data, error }) => {
-        if (!error && data && data.length > 0) {
-          const mapped: ChatMessage[] = data.map((m: any) => {
-            const isIncomingZump = !!m.is_zump || m.text === '⚡ ¡ZUMBIDO!';
-            const isViewOnce = !!m.is_view_once || (m.image_url && m.image_url.startsWith('view_once:')) || (m.text && m.text.startsWith('[VIEW_ONCE]'));
-            const cleanImageUrl = m.image_url?.startsWith('view_once:') ? m.image_url.replace('view_once:', '') : m.image_url;
-            const cleanText = m.text?.startsWith('[VIEW_ONCE]') ? m.text.replace('[VIEW_ONCE]', '').trim() : m.text;
+    // 2. Función reutilizable para sincronizar historial real desde Supabase
+    const fetchLatestFromSupabase = () => {
+      supabase
+        .from('chat_messages')
+        .select('*')
+        .eq('community_id', directChatId)
+        .order('created_at', { ascending: true })
+        .then(({ data, error }) => {
+          if (!error && data && data.length > 0) {
+            const mapped: ChatMessage[] = data.map((m: any) => {
+              const isIncomingZump = !!m.is_zump || m.text === '⚡ ¡ZUMBIDO!';
+              const isViewOnce = !!m.is_view_once || (m.image_url && m.image_url.startsWith('view_once:')) || (m.text && m.text.startsWith('[VIEW_ONCE]'));
+              const cleanImageUrl = m.image_url?.startsWith('view_once:') ? m.image_url.replace('view_once:', '') : m.image_url;
+              const cleanText = m.text?.startsWith('[VIEW_ONCE]') ? m.text.replace('[VIEW_ONCE]', '').trim() : m.text;
 
-            return {
-              id: m.id,
-              communityId: directChatId,
-              senderName: m.sender_name,
-              senderAvatar: m.sender_avatar || '/logo.svg',
-              senderPronouns: m.sender_pronouns || '',
-              text: cleanText,
-              isZump: isIncomingZump,
-              isViewOnce: isViewOnce,
-              isViewed: !!m.is_viewed,
-              deliveryStatus: 'delivered',
-              timestamp: m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Ahora',
-              audioUrl: m.audio_url,
-              audioDurationSeconds: m.audio_duration_seconds,
-              imageUrl: cleanImageUrl
-            };
-          });
-          setChatList(mapped);
-          try {
-            localStorage.setItem(`burbuja_dm_${directChatId}`, JSON.stringify(mapped));
-            const cleanMyPin = currentUser.pin.toUpperCase().trim();
-            const stored = localStorage.getItem(`burbuja_dm_last_read_${cleanMyPin}`);
-            const lastReadMap = stored ? JSON.parse(stored) : {};
-            lastReadMap[theirPin] = new Date().toISOString();
-            localStorage.setItem(`burbuja_dm_last_read_${cleanMyPin}`, JSON.stringify(lastReadMap));
-          } catch {}
-        }
-      });
+              return {
+                id: m.id,
+                communityId: directChatId,
+                senderName: m.sender_name,
+                senderAvatar: m.sender_avatar || '/logo.svg',
+                senderPronouns: m.sender_pronouns || '',
+                text: cleanText,
+                isZump: isIncomingZump,
+                isViewOnce: isViewOnce,
+                isViewed: !!m.is_viewed,
+                deliveryStatus: 'delivered',
+                timestamp: m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Ahora',
+                audioUrl: m.audio_url,
+                audioDurationSeconds: m.audio_duration_seconds,
+                imageUrl: cleanImageUrl
+              };
+            });
+            setChatList(mapped);
+            try {
+              localStorage.setItem(`burbuja_dm_${directChatId}`, JSON.stringify(mapped));
+              const cleanMyPin = currentUser.pin.toUpperCase().trim();
+              const stored = localStorage.getItem(`burbuja_dm_last_read_${cleanMyPin}`);
+              const lastReadMap = stored ? JSON.parse(stored) : {};
+              lastReadMap[theirPin] = new Date().toISOString();
+              localStorage.setItem(`burbuja_dm_last_read_${cleanMyPin}`, JSON.stringify(lastReadMap));
+            } catch {}
+          }
+        });
+    };
+
+    fetchLatestFromSupabase();
+
+    // 2b. Sincronización inmediata al despertar la pantalla, volver a la app o recuperar internet
+    const handleWakeSync = () => {
+      if (document.visibilityState === 'visible') {
+        fetchLatestFromSupabase();
+      }
+    };
+    const handleOnlineSync = () => fetchLatestFromSupabase();
+
+    document.addEventListener('visibilitychange', handleWakeSync);
+    window.addEventListener('focus', handleOnlineSync);
+    window.addEventListener('online', handleOnlineSync);
+
+    // Respaldo ligero cada 12s mientras el chat está abierto (por si Android/iOS duerme el WebSocket)
+    const fallbackPollId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        fetchLatestFromSupabase();
+      }
+    }, 12000);
 
     // 3. Suscripción Realtime a nuevos mensajes
     const channel = supabase
@@ -292,6 +315,10 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
       .subscribe();
 
     return () => {
+      document.removeEventListener('visibilitychange', handleWakeSync);
+      window.removeEventListener('focus', handleOnlineSync);
+      window.removeEventListener('online', handleOnlineSync);
+      window.clearInterval(fallbackPollId);
       supabase.removeChannel(channel);
     };
   }, [directChatId]);

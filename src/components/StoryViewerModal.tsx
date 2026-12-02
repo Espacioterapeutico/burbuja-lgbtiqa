@@ -1,15 +1,37 @@
-import React, { useState } from 'react';
-import { X, Sparkles } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  X,
+  Sparkles,
+  ChevronLeft,
+  ChevronRight,
+  Mic,
+  Volume2,
+  VolumeX,
+  Music,
+  EyeOff,
+  Eye,
+  Compass,
+  ArrowRight
+} from 'lucide-react';
 import confetti from 'canvas-confetti';
 import type { Contact } from '../types';
+import { VOICE_EFFECT_OPTIONS } from '../utils/voiceEffects';
+import { useBackHandler } from '../utils/navigationManager';
 
 interface StoryViewerModalProps {
   contact: Contact | null;
   isOpen: boolean;
   onClose: () => void;
+  onJoinCommunityFromStory?: (communityId: string) => void;
 }
 
-export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({ contact, isOpen, onClose }) => {
+export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
+  contact,
+  isOpen,
+  onClose,
+  onJoinCommunityFromStory
+}) => {
+  const [storyIndex, setStoryIndex] = useState(0);
   const [reactions, setReactions] = useState<{ emoji: string; count: number }[]>([
     { emoji: '🌈', count: 14 },
     { emoji: '💖', count: 28 },
@@ -18,10 +40,52 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({ contact, isO
     { emoji: '🫂', count: 7 }
   ]);
   const [reactedEmoji, setReactedEmoji] = useState<string | null>(null);
+  const [isMuted, setIsMuted] = useState(false);
+  const [revealedSensitive, setRevealedSensitive] = useState<Record<string, boolean>>({});
+  const musicRef = useRef<HTMLAudioElement | null>(null);
 
-  if (!isOpen || !contact || contact.stories.length === 0) return null;
+  useBackHandler('story-viewer-modal', isOpen, onClose, 30);
 
-  const currentStory = contact.stories[0];
+  useEffect(() => {
+    setStoryIndex(0);
+    setRevealedSensitive({});
+  }, [contact?.id, isOpen]);
+
+  const stories = contact?.stories || [];
+  const currentStory = stories[storyIndex] || stories[0];
+
+  // Reproducir música sincronizada si la historia tiene preview de música
+  useEffect(() => {
+    if (!isOpen || !currentStory?.musicPreviewUrl) {
+      if (musicRef.current) {
+        musicRef.current.pause();
+      }
+      return;
+    }
+
+    if (!musicRef.current) {
+      musicRef.current = new Audio();
+    }
+    musicRef.current.src = currentStory.musicPreviewUrl;
+    musicRef.current.muted = isMuted;
+    musicRef.current.loop = true;
+    musicRef.current.play().catch(() => {});
+
+    return () => {
+      musicRef.current?.pause();
+    };
+  }, [isOpen, currentStory?.id, currentStory?.musicPreviewUrl]);
+
+  useEffect(() => {
+    if (musicRef.current) {
+      musicRef.current.muted = isMuted;
+    }
+  }, [isMuted]);
+
+  if (!isOpen || !contact || !currentStory) return null;
+
+  const storyType = currentStory.type || (currentStory.videoUrl ? 'video' : currentStory.audioUrl ? 'audio' : currentStory.mediaUrl ? 'image' : 'text');
+  const isBlurred = !!currentStory.isSensitive && !revealedSensitive[currentStory.id];
 
   const handleReact = (emoji: string) => {
     setReactedEmoji(emoji);
@@ -29,7 +93,6 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({ contact, isO
       prev.map(r => (r.emoji === emoji ? { ...r, count: r.count + 1 } : r))
     );
 
-    // Trigger gentle celebratory burst
     confetti({
       particleCount: 20,
       spread: 60,
@@ -40,71 +103,258 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({ contact, isO
     setTimeout(() => setReactedEmoji(null), 1500);
   };
 
+  const handlePrev = () => {
+    if (storyIndex > 0) setStoryIndex(prev => prev - 1);
+  };
+
+  const handleNext = () => {
+    if (storyIndex < stories.length - 1) setStoryIndex(prev => prev + 1);
+    else onClose();
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/95 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="relative w-full max-w-sm h-[88vh] max-h-[720px] rounded-3xl overflow-hidden bg-slate-950 flex flex-col justify-between border border-slate-800 shadow-2xl">
-        {/* Story Background / Image */}
-        <img
-          src={currentStory.mediaUrl}
-          alt={contact.name}
-          className="absolute inset-0 w-full h-full object-cover"
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-transparent to-black/85" />
+      <div className="relative w-full max-w-sm h-[88vh] max-h-[740px] rounded-3xl overflow-hidden bg-slate-950 flex flex-col justify-between border border-slate-800 shadow-2xl">
+        {/* CONTENIDO MULTIMEDIA DE LA HISTORIA */}
+        <div className="absolute inset-0 z-0">
+          {storyType === 'video' && (currentStory.videoUrl || currentStory.mediaUrl) ? (
+            <div className="relative w-full h-full">
+              <video
+                key={currentStory.id}
+                src={currentStory.videoUrl || currentStory.mediaUrl}
+                style={{ filter: currentStory.filterCss || 'none' }}
+                onTimeUpdate={(e) => {
+                  if (currentStory.trimStart !== undefined && currentStory.trimEnd !== undefined && currentStory.trimEnd > currentStory.trimStart) {
+                    if (e.currentTarget.currentTime < currentStory.trimStart || e.currentTarget.currentTime >= currentStory.trimEnd) {
+                      e.currentTarget.currentTime = currentStory.trimStart;
+                    }
+                  }
+                }}
+                autoPlay
+                loop
+                playsInline
+                muted={isMuted}
+                className={`w-full h-full object-cover transition-all duration-300 ${isBlurred ? 'blur-2xl scale-105' : ''}`}
+              />
+              {currentStory.overlayImageUrl && !isBlurred && (
+                <div className="absolute top-24 left-4 w-20 h-20 rounded-2xl overflow-hidden border-2 border-white shadow-xl pointer-events-none">
+                  <img src={currentStory.overlayImageUrl} alt="Overlay" className="w-full h-full object-cover" />
+                </div>
+              )}
+              {currentStory.overlayText && !isBlurred && (
+                <div className="absolute top-1/2 inset-x-5 -translate-y-1/2 text-center pointer-events-none">
+                  <span className="inline-block px-4 py-2 rounded-2xl bg-black/60 backdrop-blur-md text-white font-bold text-sm border border-white/15">
+                    {currentStory.overlayText}
+                  </span>
+                </div>
+              )}
+            </div>
+          ) : storyType === 'audio' && currentStory.audioUrl ? (
+            <div
+              className="w-full h-full flex flex-col items-center justify-center p-8 text-center"
+              style={{ background: currentStory.postBg || 'linear-gradient(135deg, #be185d 0%, #7e22ce 50%, #0e7490 100%)' }}
+            >
+              <div className="w-24 h-24 rounded-full bg-white/15 backdrop-blur-xl border-2 border-white/30 flex items-center justify-center mb-4 shadow-2xl">
+                <Mic className="w-11 h-11 text-white" />
+              </div>
+              {currentStory.audioEffect && currentStory.audioEffect !== 'normal' && (
+                <span className="mb-3 px-3 py-1 rounded-full bg-black/40 border border-white/20 text-[11px] font-bold text-white">
+                  {VOICE_EFFECT_OPTIONS.find(v => v.id === currentStory.audioEffect)?.emoji}{' '}
+                  Voz {VOICE_EFFECT_OPTIONS.find(v => v.id === currentStory.audioEffect)?.label}
+                </span>
+              )}
+              <div className="w-full max-w-[260px] p-2 rounded-2xl bg-black/40 backdrop-blur-md border border-white/15 relative z-20">
+                <audio src={currentStory.audioUrl} controls autoPlay className="w-full h-10" />
+              </div>
+            </div>
+          ) : storyType === 'text' ? (
+            <div
+              className="w-full h-full flex flex-col items-center justify-center p-8 text-center"
+              style={{ background: currentStory.postBg || 'linear-gradient(135deg, #be185d 0%, #7e22ce 50%, #0e7490 100%)' }}
+            >
+              <p
+                className={`text-xl leading-relaxed max-w-xs drop-shadow-md whitespace-pre-wrap ${currentStory.textFont || 'font-extrabold'}`}
+                style={{ color: currentStory.textColor || '#ffffff' }}
+              >
+                {currentStory.caption}
+              </p>
+            </div>
+          ) : (
+            <img
+              src={currentStory.mediaUrl}
+              alt={contact.name}
+              className={`w-full h-full object-cover transition-all duration-300 ${isBlurred ? 'blur-2xl scale-105' : ''}`}
+            />
+          )}
+
+          {/* Overlay de Contenido Sensible */}
+          {isBlurred && (
+            <div
+              onClick={() => setRevealedSensitive(prev => ({ ...prev, [currentStory.id]: true }))}
+              className="absolute inset-0 z-20 bg-black/55 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center cursor-pointer"
+            >
+              <div className="w-12 h-12 rounded-full bg-amber-500/20 border border-amber-400/50 flex items-center justify-center mb-3">
+                <EyeOff className="w-6 h-6 text-amber-300" />
+              </div>
+              <p className="text-sm font-black text-white">Contenido sensible</p>
+              <span className="mt-3 px-4 py-2 rounded-full bg-white/15 border border-white/30 text-white text-xs font-bold flex items-center gap-1.5">
+                <Eye className="w-3.5 h-3.5" /> Tocar para ver
+              </span>
+            </div>
+          )}
+
+          <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-transparent to-black/85 pointer-events-none" />
+        </div>
 
         {/* Top Header */}
-        <div className="relative z-10 p-4">
-          {/* Progress bar */}
-          <div className="w-full bg-white/20 h-1 rounded-full mb-3 overflow-hidden">
-            <div className="h-full bg-white rounded-full w-full animate-pulse" />
+        <div className="relative z-20 p-4">
+          {/* Barras de progreso por historia */}
+          <div className="flex gap-1 mb-3">
+            {stories.map((st, idx) => (
+              <div key={st.id} className="flex-1 bg-white/25 h-1 rounded-full overflow-hidden">
+                <div
+                  className={`h-full bg-white rounded-full transition-all duration-300 ${
+                    idx < storyIndex ? 'w-full' : idx === storyIndex ? 'w-full animate-pulse' : 'w-0'
+                  }`}
+                />
+              </div>
+            ))}
           </div>
 
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
               <img
                 src={contact.avatar}
                 alt={contact.name}
-                className="w-10 h-10 rounded-full border-2 border-pink-400 object-cover"
+                className="w-9 h-9 rounded-full border-2 border-pink-400 object-cover shrink-0"
               />
-              <div>
-                <p className="text-sm font-bold text-white leading-tight">{contact.name}</p>
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-pink-300 font-medium">{contact.pronouns}</span>
-                  <span className="text-[11px] text-slate-400">• {currentStory.timestamp}</span>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-white leading-tight truncate">{contact.name}</p>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] text-pink-300 font-medium truncate">{contact.pronouns}</span>
+                  <span className="text-[11px] text-slate-400 shrink-0">• {currentStory.timestamp}</span>
                 </div>
               </div>
             </div>
 
-            <button
-              onClick={onClose}
-              className="p-2 text-white/80 hover:text-white bg-black/40 hover:bg-black/60 rounded-full backdrop-blur-sm transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {(storyType === 'video' || currentStory.musicPreviewUrl) && (
+                <button
+                  type="button"
+                  onClick={() => setIsMuted(prev => !prev)}
+                  className="p-2 text-white/80 hover:text-white bg-black/40 rounded-full backdrop-blur-sm cursor-pointer"
+                >
+                  {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4 text-pink-400" />}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="p-2 text-white/80 hover:text-white bg-black/40 hover:bg-black/60 rounded-full backdrop-blur-sm transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
           </div>
+
+          {currentStory.musicTrack && (
+            <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/10 text-[10px] text-pink-200 max-w-full">
+              <Music className="w-3 h-3 text-pink-400 shrink-0 animate-pulse" />
+              <span className="truncate">{currentStory.musicTrack}</span>
+            </div>
+          )}
         </div>
 
-        {/* Story Caption (Middle/Bottom) */}
-        <div className="relative z-10 px-5 mb-3 text-center">
-          <p className="inline-block px-4 py-2 rounded-2xl bg-black/60 backdrop-blur-md text-white font-medium text-sm border border-white/10 shadow-lg">
-            {currentStory.caption}
-          </p>
+        {/* Navegación Izquierda / Derecha si hay múltiples historias */}
+        {stories.length > 1 && (
+          <>
+            {storyIndex > 0 && (
+              <button
+                type="button"
+                onClick={handlePrev}
+                className="absolute left-2 top-1/2 -translate-y-1/2 z-20 p-2 rounded-full bg-black/40 text-white hover:bg-black/70 cursor-pointer"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleNext}
+              className="absolute right-2 top-1/2 -translate-y-1/2 z-20 p-2 rounded-full bg-black/40 text-white hover:bg-black/70 cursor-pointer"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
+          </>
+        )}
+
+        {/* Zona Media/Inferior: Tarjeta de Comunidad Compartida + Caption */}
+        <div className="relative z-20 px-4 space-y-2.5 mt-auto">
+          {/* TARJETA DE COMUNIDAD COMPARTIDA (Botón directo para descubrir y unirse) */}
+          {currentStory.sharedFromCommunity && (
+            <div className="p-3 rounded-2xl bg-slate-900/90 backdrop-blur-xl border border-pink-500/40 shadow-2xl flex items-center justify-between gap-2.5 animate-in slide-in-from-bottom-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-slate-800 border border-white/15 flex items-center justify-center shrink-0 overflow-hidden text-xl">
+                  {currentStory.sharedFromCommunity.icon?.startsWith('http') || currentStory.sharedFromCommunity.icon?.startsWith('data:') ? (
+                    <img src={currentStory.sharedFromCommunity.icon} alt="" className="w-full h-full object-cover" />
+                  ) : (
+                    <span>{currentStory.sharedFromCommunity.icon || '🫧'}</span>
+                  )}
+                </div>
+                <div className="min-w-0 text-left">
+                  <p className="text-[10px] font-bold text-pink-300 flex items-center gap-1">
+                    <Compass className="w-3 h-3" /> Compartido desde comunidad
+                  </p>
+                  <p className="text-xs font-black text-white truncate">
+                    {currentStory.sharedFromCommunity.name}
+                  </p>
+                  {currentStory.sharedFromCommunity.creatorName && (
+                    <p className="text-[10px] text-slate-400 truncate">
+                      Original de {currentStory.sharedFromCommunity.creatorName}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {onJoinCommunityFromStory && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const commId = currentStory.sharedFromCommunity!.id;
+                    onClose();
+                    onJoinCommunityFromStory(commId);
+                  }}
+                  className="px-3 py-2 rounded-xl bg-gradient-to-r from-pink-600 to-purple-600 hover:opacity-95 text-white text-[11px] font-black shrink-0 flex items-center gap-1 shadow-lg active:scale-95 transition-transform cursor-pointer"
+                >
+                  <span>Unirme</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Caption (si no es tipo texto puro) */}
+          {storyType !== 'text' && currentStory.caption && (
+            <div className="text-center">
+              <p className="inline-block px-4 py-2 rounded-2xl bg-black/60 backdrop-blur-md text-white font-medium text-xs border border-white/10 shadow-lg">
+                {currentStory.caption}
+              </p>
+            </div>
+          )}
         </div>
 
         {/* Bottom Reaction Bar (Zero DMs rule enforced) */}
-        <div className="relative z-10 p-4 bg-gradient-to-t from-black via-black/80 to-transparent">
-          {/* Notice explaining zero DM rule */}
+        <div className="relative z-20 p-4 bg-gradient-to-t from-black via-black/80 to-transparent">
           <div className="flex items-center justify-center gap-1.5 text-[10px] text-slate-400 mb-3 bg-slate-900/80 backdrop-blur-md py-1.5 px-3 rounded-xl border border-slate-800">
             <Sparkles className="w-3 h-3 text-pink-400" />
             <span>Reacciona con amor. En Burbuja cuidamos tu privacidad sin DMs.</span>
           </div>
 
-          {/* Quick Emoji Reaction Buttons */}
           <div className="flex items-center justify-between gap-1.5">
             {reactions.map((r) => (
               <button
                 key={r.emoji}
                 onClick={() => handleReact(r.emoji)}
-                className="flex-1 flex flex-col items-center justify-center py-2 px-1 rounded-2xl bg-white/10 hover:bg-white/20 active:scale-90 backdrop-blur-md transition-all border border-white/10"
+                className="flex-1 flex flex-col items-center justify-center py-2 px-1 rounded-2xl bg-white/10 hover:bg-white/20 active:scale-90 backdrop-blur-md transition-all border border-white/10 cursor-pointer"
               >
                 <span className="text-xl">{r.emoji}</span>
                 <span className="text-[10px] font-bold text-slate-300 mt-0.5">{r.count}</span>

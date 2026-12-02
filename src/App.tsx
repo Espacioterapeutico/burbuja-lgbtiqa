@@ -12,8 +12,11 @@ import type {
   CommunityMember,
   BubbleConnectionRequest,
   ManagedUser,
-  GlobalBroadcast
+  GlobalBroadcast,
+  StoryItem
 } from './types';
+import { mediaContentService } from './services/mediaContentService';
+import type { MediaStudioPayload } from './components/MediaStudioModal';
 import { DetoxStandbyView } from './components/DetoxStandbyView';
 import { MSNToastContainer } from './components/MSNToastContainer';
 import { GlobalModals } from './components/GlobalModals';
@@ -144,7 +147,7 @@ export function App() {
   // Communities dynamic state (inicia con datos ficticios en local dev o vacío en producción)
   const [communities, setCommunities] = useState<Community[]>(() => useMockData ? communitiesMock : []);
   const [selectedCommunity, setSelectedCommunity] = useState<Community>(emptyCommunityFallback);
-  const [posts] = useState<CommunityPost[]>([]);
+  const [posts, setPosts] = useState<CommunityPost[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
 
   // Modals state
@@ -391,13 +394,7 @@ export function App() {
   }, []);
 
   // Historias oficiales de Burbuja LGBTIQ (Visibles para toda la comunidad sin necesidad de agregarlo)
-  const [officialStories, setOfficialStories] = useState<{
-    id: string;
-    mediaUrl: string;
-    caption: string;
-    timestamp: string;
-    reactions: { emoji: string; count: number }[];
-  }[]>(() => {
+  const [officialStories, setOfficialStories] = useState<StoryItem[]>(() => {
     try {
       const saved = localStorage.getItem('burbuja_official_stories');
       if (saved) return JSON.parse(saved);
@@ -436,14 +433,18 @@ export function App() {
     stories: officialStories
   };
 
-  // My stories state
-  const [myStories, setMyStories] = useState<{
-    id: string;
-    mediaUrl: string;
-    caption: string;
-    timestamp: string;
-    reactions: { emoji: string; count: number }[];
-  }[]>([]);
+  // My stories state (persisted 24h)
+  const [myStories, setMyStories] = useState<StoryItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(`burbuja_my_stories_${(savedUser?.pin || '').toUpperCase()}`);
+      if (saved) {
+        const parsed: StoryItem[] = JSON.parse(saved);
+        const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+        return parsed.filter(s => !s.createdAt || new Date(s.createdAt).getTime() > cutoff);
+      }
+    } catch {}
+    return [];
+  });
 
   // Reports state (inicia con datos simulados en local dev o vacío en producción)
   const [reports, setReports] = useState<UserReport[]>(() => useMockData ? mockReports : []);
@@ -876,6 +877,16 @@ export function App() {
           const cleanMyPin = currentUser.pin.toUpperCase().trim();
           const unhyphenMyPin = cleanMyPin.replace(/[^A-Z0-9]/g, '');
 
+          if (m && m.community_id && m.community_id.startsWith('post_')) {
+            try {
+              const incomingPost = JSON.parse(m.text) as CommunityPost;
+              if (incomingPost && incomingPost.id) {
+                setPosts(prev => (prev.some(p => p.id === incomingPost.id) ? prev : [incomingPost, ...prev]));
+              }
+            } catch {}
+            return;
+          }
+
           if (m && m.community_id && m.community_id.startsWith('dm_')) {
             const cid = m.community_id.toUpperCase();
             if (cid.includes(cleanMyPin) || cid.includes(unhyphenMyPin)) {
@@ -1104,6 +1115,18 @@ export function App() {
 
   const handleSelectCommunity = (comm: Community) => {
     setSelectedCommunity(comm);
+    if (!comm || comm.id === 'none') return;
+
+    // Cargar publicaciones reales de la comunidad desde Supabase + caché local
+    mediaContentService.fetchCommunityPosts(comm.id).then((loadedPosts) => {
+      if (loadedPosts.length > 0) {
+        setPosts(prev => {
+          const others = prev.filter(p => p.communityId !== comm.id);
+          return [...loadedPosts, ...others];
+        });
+      }
+    });
+
     supabase
       .from('chat_messages')
       .select('*')
@@ -1131,6 +1154,84 @@ export function App() {
           setChatMessages([]);
         }
       });
+  };
+
+  // Cargar historias de 24h activas de mis contactos y las mías desde Supabase
+  useEffect(() => {
+    if (!isLoggedIn || !currentUser?.pin) return;
+    const pins = [currentUser.pin, SUPERADMIN_PIN, ...contacts.map(c => c.pin)].filter(Boolean);
+    mediaContentService.fetchActiveStoriesByPins(pins).then((storiesByPin) => {
+      const myPinKey = currentUser.pin.toUpperCase().trim();
+      if (storiesByPin[myPinKey] && storiesByPin[myPinKey].length > 0) {
+        setMyStories(storiesByPin[myPinKey]);
+      }
+      if (storiesByPin[SUPERADMIN_PIN] && storiesByPin[SUPERADMIN_PIN].length > 0) {
+        setOfficialStories(prev => {
+          const merged = [...storiesByPin[SUPERADMIN_PIN]];
+          prev.forEach(s => {
+            if (!merged.some(x => x.id === s.id)) merged.push(s);
+          });
+          return merged;
+        });
+      }
+      setContacts(prev =>
+        prev.map(c => {
+          const k = (c.pin || '').toUpperCase().trim();
+          if (storiesByPin[k] && storiesByPin[k].length > 0) {
+            return { ...c, stories: storiesByPin[k] };
+          }
+          return c;
+        })
+      );
+    });
+  }, [isLoggedIn, currentUser.pin, contacts.length]);
+
+  const handlePublishCommunityPost = async (payload: MediaStudioPayload) => {
+    if (!selectedCommunity || selectedCommunity.id === 'none') return;
+
+    const extractedTags = (payload.content.match(/#[\wáéíóúñÁÉÍÓÚÑ]+/g) || []).map(t => t.slice(1));
+    const newPost: CommunityPost = {
+      id: `post-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      communityId: selectedCommunity.id,
+      type: payload.type,
+      creatorName: currentUser.name,
+      creatorAvatar: currentUser.avatar || '/logo.svg',
+      creatorPin: currentUser.pin,
+      title: payload.title,
+      content: payload.content,
+      mediaUrl: payload.mediaUrl,
+      videoUrl: payload.videoUrl,
+      audioUrl: payload.audioUrl,
+      audioDurationSeconds: payload.audioDurationSeconds,
+      audioEffect: payload.audioEffect,
+      musicTrack: payload.musicTrack,
+      musicPreviewUrl: payload.musicPreviewUrl,
+      tags: extractedTags,
+      likes: 0,
+      commentsCount: 0,
+      postBg: payload.postBg,
+      textColor: payload.textColor,
+      textFont: payload.textFont,
+      filterCss: payload.filterCss,
+      trimStart: payload.trimStart,
+      trimEnd: payload.trimEnd,
+      overlayText: payload.overlayText,
+      overlayImageUrl: payload.overlayImageUrl,
+      isSensitive: payload.isSensitive,
+      pollQuestion: payload.pollQuestion,
+      pollOptions: payload.pollOptions,
+      createdAt: new Date().toISOString()
+    };
+
+    setPosts(prev => [newPost, ...prev]);
+    await mediaContentService.publishCommunityPost(newPost);
+
+    triggerMsnToast({
+      id: `toast-post-${Date.now()}`,
+      title: '¡Publicado en la Comunidad! 🫧',
+      message: `Tu contenido ya es visible en ${selectedCommunity.name}.`,
+      avatar: currentUser.avatar
+    });
   };
 
   const handleCreateCommunity = (newCommunity: Community) => {
@@ -1519,16 +1620,33 @@ export function App() {
     setTimeout(() => setIsZumping(false), 700);
   };
 
-  const handlePublishMyStory = (mediaUrl: string, caption: string, isOfficial?: boolean) => {
-    const newStory = {
-      id: `story-${Date.now()}`,
-      mediaUrl,
-      caption,
+  const handlePublishMyStory = async (payload: MediaStudioPayload) => {
+    const newStory: StoryItem = {
+      id: `story-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      type: payload.type === 'poll' ? 'text' : payload.type,
+      mediaUrl: payload.mediaUrl || '',
+      videoUrl: payload.videoUrl,
+      audioUrl: payload.audioUrl,
+      audioDurationSeconds: payload.audioDurationSeconds,
+      audioEffect: payload.audioEffect,
+      caption: payload.content,
+      postBg: payload.postBg,
+      textColor: payload.textColor,
+      textFont: payload.textFont,
+      filterCss: payload.filterCss,
+      trimStart: payload.trimStart,
+      trimEnd: payload.trimEnd,
+      overlayText: payload.overlayText,
+      overlayImageUrl: payload.overlayImageUrl,
+      musicTrack: payload.musicTrack,
+      musicPreviewUrl: payload.musicPreviewUrl,
+      isSensitive: payload.isSensitive,
       timestamp: 'Justo ahora',
+      createdAt: new Date().toISOString(),
       reactions: []
     };
 
-    if (isOfficial) {
+    if (payload.isOfficialStory) {
       setOfficialStories(prev => {
         const updated = [newStory, ...prev];
         try {
@@ -1536,6 +1654,7 @@ export function App() {
         } catch {}
         return updated;
       });
+      await mediaContentService.publishStory(SUPERADMIN_PIN, 'Burbuja LGBTIQ', '/logo.svg', newStory);
       setIsOfficialStoryCreation(false);
       triggerMsnToast({
         id: `toast-off-story-${Date.now()}`,
@@ -1544,13 +1663,111 @@ export function App() {
         avatar: '/logo.svg'
       });
     } else {
-      setMyStories(prev => [newStory, ...prev]);
+      setMyStories(prev => {
+        const updated = [newStory, ...prev];
+        try {
+          localStorage.setItem(`burbuja_my_stories_${currentUser.pin.toUpperCase()}`, JSON.stringify(updated));
+        } catch {}
+        return updated;
+      });
+      await mediaContentService.publishStory(currentUser.pin, currentUser.name, currentUser.avatar, newStory);
       triggerMsnToast({
         id: `toast-story-${Date.now()}`,
-        title: 'Historia Publicada',
-        message: 'Tu historia de 24h ya está visible para tu red.',
+        title: 'Historia Publicada (24h)',
+        message: 'Tu historia ya está visible para tu red de contactos.',
         avatar: currentUser.avatar
       });
+    }
+  };
+
+  // Compartir una publicación de comunidad en mis Historias (24h) con enlace para descubrir y unirse
+  const handleSharePostToStory = async (post: CommunityPost, community: Community) => {
+    const sharedStory: StoryItem = {
+      id: `story-share-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      type: post.type === 'poll' ? 'text' : post.type,
+      mediaUrl: post.mediaUrl || '',
+      videoUrl: post.videoUrl,
+      audioUrl: post.audioUrl,
+      audioDurationSeconds: post.audioDurationSeconds,
+      audioEffect: post.audioEffect,
+      caption: post.content || post.title || `Mira esta publicación en ${community.name} 🫧`,
+      postBg: post.postBg,
+      textColor: post.textColor,
+      textFont: post.textFont,
+      filterCss: post.filterCss,
+      trimStart: post.trimStart,
+      trimEnd: post.trimEnd,
+      overlayText: post.overlayText,
+      overlayImageUrl: post.overlayImageUrl,
+      musicTrack: post.musicTrack,
+      musicPreviewUrl: post.musicPreviewUrl,
+      isSensitive: post.isSensitive,
+      sharedFromCommunity: {
+        id: community.id,
+        name: community.name,
+        icon: community.icon,
+        postId: post.id,
+        creatorName: post.creatorName
+      },
+      timestamp: 'Justo ahora',
+      createdAt: new Date().toISOString(),
+      reactions: []
+    };
+
+    setMyStories(prev => {
+      const updated = [sharedStory, ...prev];
+      try {
+        localStorage.setItem(`burbuja_my_stories_${currentUser.pin.toUpperCase()}`, JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+    await mediaContentService.publishStory(currentUser.pin, currentUser.name, currentUser.avatar, sharedStory);
+    triggerMsnToast({
+      id: `toast-share-story-${Date.now()}`,
+      title: '¡Compartido en tus Historias! 🫧',
+      message: `Quien vea tu historia podrá tocar el botón para unirse a "${community.name}".`,
+      avatar: currentUser.avatar
+    });
+  };
+
+  // Abrir y unirse a una comunidad descubierta desde una Historia compartida
+  const handleJoinCommunityFromStory = (communityId: string) => {
+    const targetComm = communities.find(c => c.id === communityId);
+    if (!targetComm) {
+      setActiveTab('comunidades');
+      setIsExploreOpen(true);
+      return;
+    }
+
+    if (!targetComm.isJoined) {
+      const updatedComm: Community = {
+        ...targetComm,
+        isJoined: true,
+        memberCount: (targetComm.memberCount || 0) + 1,
+        members: [
+          ...(targetComm.members || []),
+          {
+            userId: currentUser.id,
+            userName: currentUser.name,
+            userAvatar: currentUser.avatar,
+            userPin: currentUser.pin,
+            role: 'participante',
+            joinedAt: 'Hoy'
+          }
+        ]
+      };
+      setCommunities(prev => prev.map(c => (c.id === communityId ? updatedComm : c)));
+      setActiveTab('comunidades');
+      handleSelectCommunity(updatedComm);
+      triggerMsnToast({
+        id: `toast-join-story-${Date.now()}`,
+        title: `¡Te uniste a ${targetComm.name}! 🌈`,
+        message: 'Descubriste esta comunidad desde una historia de 24h.',
+        avatar: currentUser.avatar
+      });
+    } else {
+      setActiveTab('comunidades');
+      handleSelectCommunity(targetComm);
     }
   };
 
@@ -2193,7 +2410,10 @@ export function App() {
                 posts={posts}
                 chatMessages={chatMessages}
                 selectedCommunity={selectedCommunity.id !== 'none' ? selectedCommunity : null}
-                onSelectCommunity={(comm) => setSelectedCommunity(comm || emptyCommunityFallback)}
+                onSelectCommunity={(comm) => {
+                  if (comm) handleSelectCommunity(comm);
+                  else setSelectedCommunity(emptyCommunityFallback);
+                }}
                 onSendMessage={handleSendMessage}
                 currentUser={currentUser}
                 theme={theme}
@@ -2210,6 +2430,8 @@ export function App() {
                 onMuteMember={handleMuteMember}
                 onAddContact={handleAddContact}
                 onOpenReport={(contact) => setReportTargetContact(contact)}
+                onPublishPost={handlePublishCommunityPost}
+                onSharePostToStory={handleSharePostToStory}
               />
             )}
 
@@ -2345,6 +2567,7 @@ export function App() {
           setIsOfficialStoryCreation(false);
         }}
         onPublishStory={handlePublishMyStory}
+        onJoinCommunityFromStory={handleJoinCommunityFromStory}
         isAdmin={authService.isSuperadmin(currentUser)}
         isOfficialStoryCreation={isOfficialStoryCreation}
         onCloseReport={() => setReportTargetContact(null)}

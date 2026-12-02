@@ -30,13 +30,20 @@ import {
   Flag,
   Share2,
   BarChart2,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Plus,
+  Video,
+  Type,
+  EyeOff,
+  Eye
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import type { Community, CommunityPost, ChatMessage, UserProfile, CommunityRole, Contact } from '../types';
+import type { Community, CommunityPost, ChatMessage, UserProfile, CommunityRole, Contact, PostType } from '../types';
 import { playZumpSound, playVoiceNoteAudio, stopVoiceNoteAudio } from '../utils/sound';
 import { build7525Feed } from '../utils/feedAlgorithm';
 import { useBackHandler } from '../utils/navigationManager';
+import { MediaStudioModal, type MediaStudioPayload } from './MediaStudioModal';
+import { VOICE_EFFECT_OPTIONS } from '../utils/voiceEffects';
 
 interface CommunityViewProps {
   communities: Community[];
@@ -59,6 +66,8 @@ interface CommunityViewProps {
   onMuteMember?: (communityId: string, userId: string, muteDurationText: string | null) => void;
   onAddContact?: (contact: Contact) => void;
   onOpenReport?: (contact: Contact) => void;
+  onPublishPost?: (payload: MediaStudioPayload) => Promise<void> | void;
+  onSharePostToStory?: (post: CommunityPost, community: Community) => void;
 }
 
 interface PostComment {
@@ -125,9 +134,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   onOpenManageCommunity,
   onMuteMember,
   onAddContact,
-  onOpenReport
+  onOpenReport,
+  onPublishPost,
+  onSharePostToStory
 }) => {
   const [isChatOpen, setIsChatOpen] = useState(false);
+  const [isMediaMenuOpen, setIsMediaMenuOpen] = useState(false);
+  const [isStudioOpen, setIsStudioOpen] = useState(false);
+  const [studioInitialMode, setStudioInitialMode] = useState<PostType>('image');
+  const [revealedSensitiveIds, setRevealedSensitiveIds] = useState<Record<string, boolean>>({});
+  const [votedPolls, setVotedPolls] = useState<Record<string, string>>({});
+  const [playingPostMusicId, setPlayingPostMusicId] = useState<string | null>(null);
+  const postMusicAudioRef = useRef<HTMLAudioElement | null>(null);
   const [activeCommentsPostId, setActiveCommentsPostId] = useState<string | null>(null);
   const [newCommentText, setNewCommentText] = useState('');
   const [isMuted, setIsMuted] = useState(true);
@@ -150,6 +168,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   useBackHandler('community-metrics', !!selectedPostMetrics, () => setSelectedPostMetrics(null), 30);
   useBackHandler('community-comments', !!activeCommentsPostId, () => setActiveCommentsPostId(null), 25);
   useBackHandler('community-floating-chat', isChatOpen, () => setIsChatOpen(false), 20);
+  useBackHandler('community-media-menu', isMediaMenuOpen, () => setIsMediaMenuOpen(false), 22);
   useBackHandler('community-view-screen', !!onBack, () => onBack?.(), 10);
 
   // Mensajería 1 a 1 en directo (Direct Messages)
@@ -845,33 +864,171 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 {/* FONDO / CONTENIDO MULTIMEDIA */}
                 <div className="absolute inset-0 z-0">
                   {post.type === 'video' && post.videoUrl ? (
-                    <video
-                      src={post.videoUrl}
-                      className="w-full h-full object-cover"
-                      loop
-                      autoPlay
-                      muted={isMuted}
-                      playsInline
-                    />
+                    <div className="relative w-full h-full">
+                      <video
+                        src={post.videoUrl}
+                        style={{ filter: post.filterCss || 'none' }}
+                        onTimeUpdate={(e) => {
+                          if (post.trimStart !== undefined && post.trimEnd !== undefined && post.trimEnd > post.trimStart) {
+                            if (e.currentTarget.currentTime < post.trimStart || e.currentTarget.currentTime >= post.trimEnd) {
+                              e.currentTarget.currentTime = post.trimStart;
+                            }
+                          }
+                        }}
+                        className={`w-full h-full object-cover transition-all duration-300 ${
+                          post.isSensitive && !revealedSensitiveIds[post.id] ? 'blur-2xl scale-105' : ''
+                        }`}
+                        loop
+                        autoPlay
+                        muted={isMuted}
+                        playsInline
+                      />
+                      {post.overlayImageUrl && (!post.isSensitive || revealedSensitiveIds[post.id]) && (
+                        <div className="absolute top-20 left-4 w-24 h-24 rounded-2xl overflow-hidden border-2 border-white shadow-2xl pointer-events-none z-10">
+                          <img src={post.overlayImageUrl} alt="Overlay" className="w-full h-full object-cover" />
+                        </div>
+                      )}
+                      {post.overlayText && (!post.isSensitive || revealedSensitiveIds[post.id]) && (
+                        <div className="absolute top-1/2 inset-x-6 -translate-y-1/2 text-center pointer-events-none z-10">
+                          <span className="inline-block px-4 py-2 rounded-2xl bg-black/60 backdrop-blur-md text-white font-extrabold text-sm shadow-xl border border-white/15">
+                            {post.overlayText}
+                          </span>
+                        </div>
+                      )}
+                    </div>
                   ) : post.type === 'image' && post.mediaUrl ? (
                     <img
                       src={post.mediaUrl}
                       alt={post.title || 'Publicación'}
-                      className="w-full h-full object-cover"
-                      onClick={() => setZoomImage(post.mediaUrl || null)}
+                      className={`w-full h-full object-cover transition-all duration-300 ${
+                        post.isSensitive && !revealedSensitiveIds[post.id] ? 'blur-2xl scale-105' : 'cursor-pointer'
+                      }`}
+                      onClick={() => {
+                        if (post.isSensitive && !revealedSensitiveIds[post.id]) {
+                          setRevealedSensitiveIds(prev => ({ ...prev, [post.id]: true }));
+                        } else {
+                          setZoomImage(post.mediaUrl || null);
+                        }
+                      }}
                     />
-                  ) : (
-                    /* Tarjeta de Texto Estilo Estado Retro */
-                    <div className={`w-full h-full bg-gradient-to-br ${post.postBg || 'from-pink-950 via-purple-950 to-slate-950'} flex flex-col items-center justify-center p-8 text-center`}>
-                      <div className="w-14 h-14 rounded-full bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center mb-4 shadow-lg">
-                        <Sparkles className="w-7 h-7 text-pink-300 animate-pulse" />
+                  ) : post.type === 'audio' && post.audioUrl ? (
+                    /* Tarjeta de Audio con Reproductor y Badge de Distorsión */
+                    <div
+                      className="w-full h-full flex flex-col items-center justify-center p-8 text-center"
+                      style={{ background: post.postBg || 'linear-gradient(135deg, #be185d 0%, #7e22ce 50%, #0e7490 100%)' }}
+                    >
+                      <div className="w-24 h-24 rounded-full bg-white/15 backdrop-blur-xl border-2 border-white/30 flex items-center justify-center mb-4 shadow-2xl">
+                        <Mic className="w-11 h-11 text-white drop-shadow" />
                       </div>
-                      <h3 className="text-xl font-black text-white leading-snug drop-shadow-md max-w-xs mb-3">
-                        {post.title}
-                      </h3>
-                      <p className="text-sm text-slate-200 leading-relaxed max-w-xs drop-shadow">
-                        "{post.content}"
+                      {post.audioEffect && post.audioEffect !== 'normal' && (
+                        <span className="mb-3 px-3 py-1 rounded-full bg-black/40 border border-white/20 text-[11px] font-bold text-white backdrop-blur-md">
+                          {VOICE_EFFECT_OPTIONS.find(v => v.id === post.audioEffect)?.emoji}{' '}
+                          Voz {VOICE_EFFECT_OPTIONS.find(v => v.id === post.audioEffect)?.label}
+                        </span>
+                      )}
+                      <p className="text-sm font-bold text-white max-w-xs mb-4 drop-shadow">
+                        {post.content}
                       </p>
+                      <div className="w-full max-w-xs p-2.5 rounded-2xl bg-black/40 backdrop-blur-md border border-white/15">
+                        <audio src={post.audioUrl} controls className="w-full h-10" />
+                      </div>
+                    </div>
+                  ) : post.type === 'poll' && post.pollOptions ? (
+                    /* Tarjeta de Encuesta Interactiva */
+                    <div
+                      className="w-full h-full flex flex-col items-center justify-center p-7 text-center"
+                      style={{ background: post.postBg || 'linear-gradient(135deg, #be185d 0%, #7e22ce 50%, #0e7490 100%)' }}
+                    >
+                      <div className="w-full max-w-xs p-5 rounded-3xl bg-black/45 backdrop-blur-xl border border-white/20 shadow-2xl space-y-3.5 text-left">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-pink-500/30 border border-pink-400/40 text-[10px] font-black text-pink-200 uppercase">
+                          <BarChart2 className="w-3 h-3" /> Encuesta
+                        </span>
+                        <h3 className="text-base font-black text-white leading-snug">
+                          {post.pollQuestion || post.title || post.content}
+                        </h3>
+                        <div className="space-y-2">
+                          {(() => {
+                            const selectedOptId = votedPolls[post.id];
+                            const totalVotes = post.pollOptions.reduce((sum, o) => sum + o.votes + (selectedOptId === o.id ? 1 : 0), 0);
+                            return post.pollOptions.map((opt) => {
+                              const optVotes = opt.votes + (selectedOptId === opt.id ? 1 : 0);
+                              const pct = totalVotes > 0 ? Math.round((optVotes / totalVotes) * 100) : 0;
+                              const isChosen = selectedOptId === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setVotedPolls(prev => ({ ...prev, [post.id]: opt.id }));
+                                  }}
+                                  className={`relative w-full overflow-hidden px-3.5 py-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                                    isChosen
+                                      ? 'border-pink-400 bg-pink-600/30 text-white'
+                                      : 'border-white/20 bg-white/10 hover:bg-white/20 text-white'
+                                  }`}
+                                >
+                                  {selectedOptId && (
+                                    <div
+                                      className="absolute inset-y-0 left-0 bg-pink-500/35 transition-all duration-500"
+                                      style={{ width: `${pct}%` }}
+                                    />
+                                  )}
+                                  <div className="relative z-10 flex items-center justify-between gap-2 text-xs font-bold">
+                                    <span>{opt.text}</span>
+                                    {selectedOptId && <span className="font-mono text-[11px]">{pct}%</span>}
+                                  </div>
+                                </button>
+                              );
+                            });
+                          })()}
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    /* Tarjeta de Texto Personalizable */
+                    <div
+                      className={`w-full h-full flex flex-col items-center justify-center p-8 text-center ${
+                        post.postBg && post.postBg.startsWith('from-') ? `bg-gradient-to-br ${post.postBg}` : ''
+                      }`}
+                      style={
+                        post.postBg && !post.postBg.startsWith('from-')
+                          ? { background: post.postBg }
+                          : !post.postBg
+                          ? { background: 'linear-gradient(135deg, #be185d 0%, #7e22ce 50%, #0e7490 100%)' }
+                          : undefined
+                      }
+                    >
+                      {post.title && (
+                        <h3 className="text-xl font-black leading-snug drop-shadow-md max-w-xs mb-3" style={{ color: post.textColor || '#ffffff' }}>
+                          {post.title}
+                        </h3>
+                      )}
+                      <p
+                        className={`text-xl leading-relaxed max-w-xs drop-shadow-md whitespace-pre-wrap ${post.textFont || 'font-extrabold'}`}
+                        style={{ color: post.textColor || '#ffffff' }}
+                      >
+                        {post.content}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Overlay de Contenido Sensible */}
+                  {post.isSensitive && !revealedSensitiveIds[post.id] && (post.type === 'image' || post.type === 'video') && (
+                    <div
+                      onClick={() => setRevealedSensitiveIds(prev => ({ ...prev, [post.id]: true }))}
+                      className="absolute inset-0 z-15 bg-black/55 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center cursor-pointer"
+                    >
+                      <div className="w-12 h-12 rounded-full bg-amber-500/20 border border-amber-400/50 flex items-center justify-center mb-3">
+                        <EyeOff className="w-6 h-6 text-amber-300" />
+                      </div>
+                      <p className="text-sm font-black text-white">Contenido sensible</p>
+                      <p className="text-xs text-slate-300 mt-1 mb-4 max-w-xs">
+                        El autor marcó este contenido como sensible. Toca el botón para verlo.
+                      </p>
+                      <span className="px-4 py-2 rounded-full bg-white/15 border border-white/30 text-white text-xs font-bold flex items-center gap-1.5">
+                        <Eye className="w-3.5 h-3.5" /> Tocar para ver
+                      </span>
                     </div>
                   )}
 
@@ -949,18 +1106,61 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     </span>
                   </button>
 
-                  {/* 4. Botón de Sonido (si es video) */}
-                  {post.type === 'video' && (
+                  {/* 3.5 Botón de Compartir en mi Historia (24h) */}
+                  {onSharePostToStory && (
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setIsMuted(!isMuted);
+                        onSharePostToStory(post, selectedCommunity);
+                        setToastNotification('¡Compartido en tu Historia (24h) con enlace a esta comunidad! 🫧');
+                        setTimeout(() => setToastNotification(null), 3200);
                       }}
-                      className="p-2.5 rounded-full bg-black/50 hover:bg-black/70 text-white backdrop-blur-md shadow-md active:scale-95 transition-transform"
-                      title={isMuted ? 'Activar sonido' : 'Silenciar'}
+                      className="flex flex-col items-center gap-0.5 text-white active:scale-125 transition-transform cursor-pointer"
+                      title="Compartir en mi Historia (24h)"
                     >
-                      {isMuted ? <VolumeX className="w-5 h-5 text-slate-300" /> : <Volume2 className="w-5 h-5 text-pink-400" />}
+                      <div className="p-2.5 rounded-full bg-black/50 hover:bg-pink-600/80 backdrop-blur-md shadow-md transition-colors">
+                        <Share2 className="w-5 h-5 text-white" />
+                      </div>
+                      <span className="text-[10px] font-bold drop-shadow">Historia</span>
+                    </button>
+                  )}
+
+                  {/* 4. Botón de Sonido (si es video o tiene música) */}
+                  {(post.type === 'video' || post.musicPreviewUrl) && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (post.musicPreviewUrl) {
+                          if (!postMusicAudioRef.current) postMusicAudioRef.current = new Audio();
+                          if (playingPostMusicId === post.id) {
+                            postMusicAudioRef.current.pause();
+                            setPlayingPostMusicId(null);
+                          } else {
+                            postMusicAudioRef.current.src = post.musicPreviewUrl;
+                            postMusicAudioRef.current.play().catch(() => {});
+                            setPlayingPostMusicId(post.id);
+                            postMusicAudioRef.current.onended = () => setPlayingPostMusicId(null);
+                          }
+                        } else {
+                          setIsMuted(!isMuted);
+                        }
+                      }}
+                      className="p-2.5 rounded-full bg-black/50 hover:bg-black/70 text-white backdrop-blur-md shadow-md active:scale-95 transition-transform cursor-pointer"
+                      title="Sonido / Música"
+                    >
+                      {post.musicPreviewUrl ? (
+                        playingPostMusicId === post.id ? (
+                          <Volume2 className="w-5 h-5 text-pink-400 animate-pulse" />
+                        ) : (
+                          <VolumeX className="w-5 h-5 text-slate-300" />
+                        )
+                      ) : isMuted ? (
+                        <VolumeX className="w-5 h-5 text-slate-300" />
+                      ) : (
+                        <Volume2 className="w-5 h-5 text-pink-400" />
+                      )}
                     </button>
                   )}
 
@@ -1087,8 +1287,73 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           </div>
         </div>
       ) : (
-        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center text-slate-400">
-          <p className="text-sm">Aún no hay publicaciones en esta comunidad.</p>
+        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center text-slate-400 space-y-4">
+          <div className="w-20 h-20 rounded-full bg-gradient-to-tr from-pink-500/20 via-purple-500/20 to-cyan-500/20 border border-white/15 flex items-center justify-center shadow-2xl">
+            <SingleBubbleIcon className="w-12 h-12" />
+          </div>
+          <div className="space-y-1">
+            <p className="text-sm font-bold text-white">Aún no hay publicaciones aquí</p>
+            <p className="text-xs text-slate-400 max-w-xs">
+              Sé la primera persona en subir una foto, video, audio con distorsión o texto en <strong>{selectedCommunity.name}</strong>.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsMediaMenuOpen(true)}
+            className="px-5 py-2.5 rounded-full bg-gradient-to-r from-pink-600 to-purple-600 text-white text-xs font-black shadow-lg active:scale-95 transition-transform flex items-center gap-2 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Crear primera publicación</span>
+          </button>
+        </div>
+      )}
+
+      {/* BOTÓN FLOTANTE BURBUJITA CON "+" PARA SUBIR MEDIOS (Speed Dial de Burbujas) */}
+      {!isChatOpen && (
+        <div className="absolute bottom-5 right-3.5 z-40 flex flex-col items-end gap-2.5 pointer-events-auto">
+          {isMediaMenuOpen && (
+            <div className="flex flex-col items-end gap-2 mb-1 animate-in fade-in slide-in-from-bottom-4 duration-200">
+              {[
+                { mode: 'image' as PostType, label: 'Foto', icon: <ImageIcon className="w-4 h-4 text-white" /> },
+                { mode: 'video' as PostType, label: 'Video', icon: <Video className="w-4 h-4 text-white" /> },
+                { mode: 'audio' as PostType, label: 'Audio', icon: <Mic className="w-4 h-4 text-white" /> },
+                { mode: 'text' as PostType, label: 'Texto', icon: <Type className="w-4 h-4 text-white" /> },
+                { mode: 'poll' as PostType, label: 'Encuesta', icon: <BarChart2 className="w-4 h-4 text-white" /> }
+              ].map((item) => (
+                <button
+                  key={item.mode}
+                  type="button"
+                  onClick={() => {
+                    setIsMediaMenuOpen(false);
+                    setStudioInitialMode(item.mode);
+                    setIsStudioOpen(true);
+                  }}
+                  className="flex items-center gap-2 group cursor-pointer active:scale-95 transition-transform"
+                >
+                  <span className="px-2.5 py-1 rounded-full bg-black/80 backdrop-blur-md border border-white/15 text-[11px] font-bold text-white shadow-lg">
+                    {item.label}
+                  </span>
+                  <div className="relative w-11 h-11 flex items-center justify-center drop-shadow-[0_4px_12px_rgba(236,72,153,0.45)]">
+                    <SingleBubbleIcon className="w-11 h-11 absolute inset-0" />
+                    <div className="relative z-10">{item.icon}</div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Burbujita Principal con + */}
+          <button
+            type="button"
+            onClick={() => setIsMediaMenuOpen(prev => !prev)}
+            className={`relative w-13 h-13 flex items-center justify-center transition-transform duration-200 cursor-pointer active:scale-90 drop-shadow-[0_6px_18px_rgba(236,72,153,0.55)] ${
+              isMediaMenuOpen ? 'rotate-45 scale-105' : 'hover:scale-105'
+            }`}
+            title="Subir foto, video, audio o texto"
+          >
+            <SingleBubbleIcon className="w-13 h-13 absolute inset-0" />
+            <Plus className="w-6 h-6 text-white relative z-10 stroke-[2.5]" />
+          </button>
         </div>
       )}
 
@@ -1961,6 +2226,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Estudio de Medios Unificado (Foto, Video, Audio con Distorsión, Texto y Encuesta) */}
+      <MediaStudioModal
+        isOpen={isStudioOpen}
+        onClose={() => setIsStudioOpen(false)}
+        target="community"
+        initialMode={studioInitialMode}
+        communityName={selectedCommunity.name}
+        onPublish={async (payload) => {
+          await onPublishPost?.(payload);
+        }}
+      />
     </div>
   );
 };

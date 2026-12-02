@@ -22,6 +22,7 @@ import { CreateCommunityModal } from './CreateCommunityModal';
 import { CommunityRolesModal } from './CommunityRolesModal';
 import { RadarBurbujasModal } from './RadarBurbujasModal';
 import { DirectChatModal } from './DirectChatModal';
+import type { MediaStudioPayload } from './MediaStudioModal';
 
 interface GlobalModalsProps {
   currentUser: UserProfile;
@@ -59,7 +60,8 @@ interface GlobalModalsProps {
   onAddContact: (contact: Contact) => void;
   onCloseStoryViewer: () => void;
   onCloseCreateStory: () => void;
-  onPublishStory: (mediaUrl: string, caption: string, isOfficial?: boolean) => void;
+  onPublishStory: (payload: MediaStudioPayload) => Promise<void> | void;
+  onJoinCommunityFromStory?: (communityId: string) => void;
   isAdmin?: boolean;
   isOfficialStoryCreation?: boolean;
   onCloseReport: () => void;
@@ -134,6 +136,7 @@ export const GlobalModals: React.FC<GlobalModalsProps> = ({
   onCloseStoryViewer,
   onCloseCreateStory,
   onPublishStory,
+  onJoinCommunityFromStory,
   isAdmin = false,
   isOfficialStoryCreation = false,
   onCloseReport,
@@ -206,6 +209,7 @@ export const GlobalModals: React.FC<GlobalModalsProps> = ({
         contact={selectedStoryContact}
         isOpen={!!selectedStoryContact}
         onClose={onCloseStoryViewer}
+        onJoinCommunityFromStory={onJoinCommunityFromStory}
       />
 
       {/* Create Story Modal */}

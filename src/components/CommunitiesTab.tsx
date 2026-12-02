@@ -3,6 +3,7 @@ import { Search, X, Plus } from 'lucide-react';
 import type { Community, CommunityPost, ChatMessage, UserProfile, Contact } from '../types';
 import { CommunitiesSection } from './dashboard/CommunitiesSection';
 import { CommunityView } from './CommunityView';
+import type { MediaStudioPayload } from './MediaStudioModal';
 
 interface CommunitiesTabProps {
   communities: Community[];
@@ -27,6 +28,8 @@ interface CommunitiesTabProps {
   onMuteMember?: (communityId: string, userId: string, muteDurationText: string | null) => void;
   onAddContact?: (contact: Contact) => void;
   onOpenReport?: (contact: Contact) => void;
+  onPublishPost?: (payload: MediaStudioPayload) => Promise<void> | void;
+  onSharePostToStory?: (post: CommunityPost, community: Community) => void;
 }
 
 export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
@@ -47,7 +50,9 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
   onOpenManageCommunity,
   onMuteMember,
   onAddContact,
-  onOpenReport
+  onOpenReport,
+  onPublishPost,
+  onSharePostToStory
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -72,6 +77,8 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
           onMuteMember={onMuteMember}
           onAddContact={onAddContact}
           onOpenReport={onOpenReport}
+          onPublishPost={onPublishPost}
+          onSharePostToStory={onSharePostToStory}
         />
       </div>
     );

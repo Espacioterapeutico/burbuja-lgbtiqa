@@ -63,13 +63,41 @@ export interface Contact {
   unreadCount?: number; // Contador de mensajes no leídos (n)
   lastMessage?: string; // Último mensaje enviado o recibido
   lastMessageTime?: string; // Hora del último mensaje
-  stories: {
+  stories: StoryItem[];
+}
+
+export type VoiceEffect = 'normal' | 'deep' | 'high' | 'robot' | 'radio';
+
+export interface StoryItem {
+  id: string;
+  type?: 'image' | 'video' | 'audio' | 'text';
+  mediaUrl: string;
+  videoUrl?: string;
+  audioUrl?: string;
+  audioDurationSeconds?: number;
+  audioEffect?: VoiceEffect;
+  caption: string;
+  timestamp: string;
+  createdAt?: string;
+  postBg?: string;
+  textColor?: string;
+  textFont?: string;
+  filterCss?: string;
+  trimStart?: number;
+  trimEnd?: number;
+  overlayText?: string;
+  overlayImageUrl?: string;
+  musicTrack?: string;
+  musicPreviewUrl?: string;
+  isSensitive?: boolean;
+  sharedFromCommunity?: {
     id: string;
-    mediaUrl: string;
-    caption: string;
-    timestamp: string;
-    reactions: { emoji: string; count: number }[];
-  }[];
+    name: string;
+    icon: string;
+    postId?: string;
+    creatorName?: string;
+  };
+  reactions: { emoji: string; count: number }[];
 }
 
 export interface BubbleConnectionRequest {
@@ -131,7 +159,7 @@ export interface Community {
   autoMuteDuration?: string; // e.g. "Silenciado por 24 horas"
 }
 
-export type PostType = 'video' | 'image' | 'text';
+export type PostType = 'video' | 'image' | 'audio' | 'text' | 'poll';
 
 export interface CommunityPost {
   id: string;
@@ -144,11 +172,25 @@ export interface CommunityPost {
   content: string; // Text content or description
   mediaUrl?: string;
   videoUrl?: string;
+  audioUrl?: string;
+  audioDurationSeconds?: number;
+  audioEffect?: VoiceEffect;
   musicTrack?: string;
+  musicPreviewUrl?: string;
   tags: string[];
   likes: number;
   commentsCount: number;
   postBg?: string;
+  textColor?: string;
+  textFont?: string;
+  filterCss?: string;
+  trimStart?: number;
+  trimEnd?: number;
+  overlayText?: string;
+  overlayImageUrl?: string;
+  isSensitive?: boolean;
+  pollQuestion?: string;
+  pollOptions?: { id: string; text: string; votes: number }[];
   createdAt?: string;
   avgWatchTimeSeconds?: number; // Tiempo promedio de permanencia en segundos
   retentionRate?: number; // Tasa de retención (ej: 0.90 = vio el 90% del contenido)

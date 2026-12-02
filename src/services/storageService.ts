@@ -1,7 +1,7 @@
 import { supabase } from '../lib/supabase';
 
 const SUPABASE_BUCKET = 'burbuja-media';
-const MAX_VIDEO_SIZE_MB = 12; // Límite estricto para videos cortos
+const MAX_VIDEO_SIZE_MB = 25; // Límite para videos cortos móviles
 
 export interface UploadResult {
   url: string;

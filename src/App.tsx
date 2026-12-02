@@ -461,18 +461,26 @@ export function App() {
 
   const [officialUnreadCount, setOfficialUnreadCount] = useState(0);
   const [officialLastMessage, setOfficialLastMessage] = useState('');
+  const [officialProfileAvatar, setOfficialProfileAvatar] = useState<string>('/logo.svg');
+  const [officialProfileStatus, setOfficialProfileStatus] = useState<{
+    status: UserStatus;
+    customStatusLabel?: string;
+    customStatusColor?: string;
+  }>({ status: 'disponible' });
 
   const officialBurbujaContact: Contact = {
     id: 'superadmin-root',
     name: 'Burbuja LGBTIQ',
     pronouns: 'Oficial',
-    avatar: '/logo.svg',
+    avatar: officialProfileAvatar || '/logo.svg',
     pin: SUPERADMIN_PIN,
-    status: 'disponible',
+    status: officialProfileStatus.status,
+    customStatusLabel: officialProfileStatus.customStatusLabel,
+    customStatusColor: officialProfileStatus.customStatusColor,
     personalMessage: officialLastMessage ? `💬 ${officialLastMessage}` : 'Canal oficial de atención, soporte y bienvenida comunitaria 🫧🌈',
     currentSong: '',
     allowWhatsAppBridge: true,
-    city: 'Barquisimeto & Lara',
+    city: 'En tu cercanía',
     unreadCount: officialUnreadCount,
     lastMessage: officialLastMessage,
     stories: officialStories
@@ -863,6 +871,9 @@ export function App() {
             setOfficialUnreadCount(0);
           }
 
+          // Asegurar que también consultamos el perfil oficial (Superadmin) para mantener su foto y estado al día
+          otherPins.add(SUPERADMIN_PIN);
+
           if (otherPins.size > 0) {
             const pinsArray = Array.from(otherPins);
             const { data: profiles } = await supabase
@@ -870,25 +881,57 @@ export function App() {
               .select('*')
               .in('pin', pinsArray);
 
+            if (profiles && profiles.length > 0) {
+              const adminProf = profiles.find(
+                (p: any) => p.id === 'superadmin-root' || (p.pin || '').toUpperCase().trim() === SUPERADMIN_PIN
+              );
+              if (adminProf) {
+                if (adminProf.avatar) setOfficialProfileAvatar(adminProf.avatar);
+                if (adminProf.status) setOfficialProfileStatus(decodeStatusFromDb(adminProf.status));
+              }
+            }
+
             setContacts(prev => {
               let updated = [...prev];
 
               if (profiles && profiles.length > 0) {
                 profiles.forEach((p: any) => {
-                  if (!updated.some(c => c.pin.toUpperCase() === p.pin.toUpperCase() || c.id === p.id)) {
+                  const pPin = (p.pin || '').toUpperCase().trim();
+                  const decodedSt = decodeStatusFromDb(p.status);
+                  const existingIdx = updated.findIndex(
+                    c => c.pin.toUpperCase().trim() === pPin || c.id === p.id
+                  );
+                  if (existingIdx === -1) {
+                    if (pPin === SUPERADMIN_PIN && !authService.isSuperadmin(currentUser)) return;
                     updated.push({
                       id: p.id,
                       name: p.name,
                       pronouns: p.pronouns || 'Comunidad',
                       avatar: p.avatar || '/logo.svg',
                       pin: p.pin,
-                      status: (p.status as any) || 'disponible',
+                      status: decodedSt.status,
+                      customStatusLabel: decodedSt.customStatusLabel,
+                      customStatusColor: decodedSt.customStatusColor,
                       personalMessage: p.personal_message || 'Conversación activa 🫧',
                       currentSong: p.current_song || '',
-                      city: p.city || 'Barquisimeto & Lara',
+                      city: p.city || 'En tu cercanía',
                       allowWhatsAppBridge: !!p.allow_whatsapp_bridge,
                       stories: []
                     });
+                  } else {
+                    const cur = updated[existingIdx];
+                    updated[existingIdx] = {
+                      ...cur,
+                      name: p.name || cur.name,
+                      pronouns: p.pronouns || cur.pronouns,
+                      avatar: p.avatar || cur.avatar,
+                      status: decodedSt.status,
+                      customStatusLabel: decodedSt.customStatusLabel,
+                      customStatusColor: decodedSt.customStatusColor,
+                      personalMessage: p.personal_message ?? cur.personalMessage,
+                      currentSong: p.current_song ?? cur.currentSong,
+                      city: p.city || cur.city
+                    };
                   }
                 });
               }
@@ -1033,13 +1076,18 @@ export function App() {
         },
         (payload: any) => {
           const updated = payload.new;
-          if (!updated || !updated.status) return;
+          if (!updated) return;
           const cleanMyPin = currentUser.pin.toUpperCase().trim();
           const updatedPin = (updated.pin || '').toUpperCase().trim();
           if (updatedPin === cleanMyPin || updated.id === currentUser.id) return;
 
           const decoded = decodeStatusFromDb(updated.status);
           const newStatus = decoded.status;
+
+          if (updated.id === 'superadmin-root' || updatedPin === SUPERADMIN_PIN) {
+            if (updated.avatar) setOfficialProfileAvatar(updated.avatar);
+            if (updated.status) setOfficialProfileStatus(decoded);
+          }
 
           setContacts(prev => {
             const match = prev.find(
@@ -1050,9 +1098,8 @@ export function App() {
               match.status === newStatus &&
               (match.customStatusLabel || '') === (decoded.customStatusLabel || '') &&
               (match.customStatusColor || '') === (decoded.customStatusColor || '');
-            if (sameStatus) return prev;
 
-            if (!match.isMuted) {
+            if (!sameStatus && !match.isMuted) {
               triggerBubbleStatusNotification({
                 id: `bubble-${Date.now()}-${Math.random()}`,
                 userName: updated.name || match.name,
@@ -1067,6 +1114,11 @@ export function App() {
               c.id === match.id
                 ? {
                     ...c,
+                    name: updated.name || c.name,
+                    pronouns: updated.pronouns || c.pronouns,
+                    avatar: updated.avatar || c.avatar,
+                    personalMessage: updated.personal_message ?? c.personalMessage,
+                    currentSong: updated.current_song ?? c.currentSong,
                     status: newStatus,
                     customStatusLabel: decoded.customStatusLabel,
                     customStatusColor: decoded.customStatusColor

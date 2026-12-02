@@ -2542,14 +2542,14 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setIsApkModalOpen(true)}
-                className="w-full py-3 px-4 rounded-2xl bg-emerald-950/60 hover:bg-emerald-900/60 border border-emerald-500/40 text-white text-xs font-bold flex items-center justify-between transition-all active:scale-95 shadow-lg group"
+                className="w-full py-3 px-4 rounded-2xl bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/60 dark:hover:bg-purple-900/60 border border-purple-300 dark:border-purple-500/40 text-purple-900 dark:text-white text-xs font-bold flex items-center justify-between transition-all active:scale-95 shadow-sm group"
               >
                 <div className="flex items-center gap-2">
-                  <Smartphone className="w-4 h-4 text-emerald-400" />
-                  <span>Descargar Burbuja LGBTIQ+ v1.0.0</span>
+                  <Smartphone className="w-4 h-4 text-purple-500 dark:text-purple-400" />
+                  <span>Instalar App Burbuja (PWA)</span>
                 </div>
-                <span className="text-[9px] px-2 py-0.5 rounded-full bg-emerald-500 text-slate-950 font-black uppercase tracking-wider animate-pulse">
-                  Nueva actualización
+                <span className="keep-white text-[9px] px-2 py-0.5 rounded-full bg-gradient-to-r from-pink-500 to-purple-500 text-white font-black uppercase tracking-wider">
+                  1 toque
                 </span>
               </button>
             </div>

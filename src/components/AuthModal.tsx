@@ -883,28 +883,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
             )}
 
-            {/* Botón Descargar APK para Android */}
-            <div className="mt-4 pt-3 border-t border-slate-800/80">
+            {/* Botón Instalar App (PWA) */}
+            <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800/80">
               <button
                 type="button"
                 onClick={() => setIsApkModalOpen(true)}
-                className="w-full py-2.5 px-3 rounded-2xl bg-slate-950/90 hover:bg-slate-800/90 border border-emerald-500/40 text-slate-300 hover:text-white transition-all flex items-center justify-between group active:scale-95 shadow-sm"
+                className="w-full py-2.5 px-3 rounded-2xl bg-purple-50 hover:bg-purple-100 dark:bg-slate-950/90 dark:hover:bg-slate-800/90 border border-purple-200 dark:border-purple-500/40 text-slate-800 dark:text-slate-200 transition-all flex items-center justify-between group active:scale-95 shadow-sm"
               >
                 <div className="flex items-center gap-2.5">
-                  <div className="w-7 h-7 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 group-hover:scale-105 transition-transform">
+                  <div className="w-7 h-7 rounded-xl bg-purple-500/15 border border-purple-400/40 flex items-center justify-center text-purple-600 dark:text-purple-400 group-hover:scale-105 transition-transform">
                     <Smartphone className="w-4 h-4" />
                   </div>
                   <div className="text-left">
-                    <span className="text-[11px] font-extrabold text-slate-200 block group-hover:text-emerald-300 transition-colors">
-                      Descargar Burbuja LGBTIQ+ v1.0.0
+                    <span className="text-[11px] font-extrabold text-slate-900 dark:text-slate-200 block">
+                      Instalar App Burbuja (PWA)
                     </span>
-                    <span className="text-[9px] text-slate-500 block">
-                      Instalador oficial directo para Android (.APK)
+                    <span className="text-[9px] text-slate-500 dark:text-slate-400 block">
+                      Sin APK • Notificaciones y auto-actualización
                     </span>
                   </div>
                 </div>
-                <div className="flex items-center gap-1 text-[9px] font-black uppercase text-emerald-300 bg-emerald-950/80 border border-emerald-700/60 px-2 py-0.5 rounded-lg animate-pulse">
-                  <span>Nueva actualización</span>
+                <div className="keep-white flex items-center gap-1 text-[9px] font-black uppercase text-white bg-gradient-to-r from-pink-500 to-purple-500 px-2 py-0.5 rounded-lg">
+                  <span>Instalar</span>
                 </div>
               </button>
             </div>

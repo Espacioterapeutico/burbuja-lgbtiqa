@@ -828,28 +828,28 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
           </button>
         )}
 
-        {/* Descargar APK Android (Siempre visible para actualizar o instalar) */}
+        {/* Instalar App (PWA) */}
         <button
           type="button"
           onClick={() => setIsApkModalOpen(true)}
-          className="w-full py-3 px-3.5 rounded-2xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/40 border border-emerald-300 dark:border-emerald-500/50 text-emerald-800 dark:text-emerald-300 text-xs font-bold flex items-center justify-between transition-all active:scale-95 shadow-sm group"
+          className="w-full py-3 px-3.5 rounded-2xl bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/40 dark:hover:bg-purple-900/40 border border-purple-200 dark:border-purple-500/40 text-purple-900 dark:text-purple-200 text-xs font-bold flex items-center justify-between transition-all active:scale-95 shadow-sm group"
         >
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-emerald-500/15 dark:bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+            <div className="w-8 h-8 rounded-xl bg-purple-500/15 border border-purple-400/40 flex items-center justify-center text-purple-600 dark:text-purple-400">
               <Smartphone className="w-4 h-4" />
             </div>
             <div className="text-left">
-              <span className="font-extrabold text-emerald-900 dark:text-emerald-200 block text-xs">
-                Descargar Burbuja LGBTIQ+ v1.0.0
+              <span className="font-extrabold text-slate-900 dark:text-purple-100 block text-xs">
+                Instalar App Burbuja (PWA)
               </span>
-              <span className="text-[10px] text-emerald-700 dark:text-emerald-400/80 block">
-                Instalador oficial para Android (.APK)
+              <span className="text-[10px] text-slate-500 dark:text-purple-300/80 block">
+                Android, iPhone y PC • Siempre actualizada
               </span>
             </div>
           </div>
-          <span className="text-[10px] px-2.5 py-1 rounded-full bg-emerald-500 text-white dark:text-slate-950 font-black uppercase tracking-wider shadow-sm flex items-center gap-1 animate-pulse shrink-0">
+          <span className="keep-white text-[10px] px-2.5 py-1 rounded-full bg-gradient-to-r from-pink-500 to-purple-500 text-white font-black uppercase tracking-wider shadow-sm flex items-center gap-1 shrink-0">
             <Sparkles className="w-3 h-3" />
-            <span>Nueva actualización</span>
+            <span>Instalar</span>
           </span>
         </button>
 

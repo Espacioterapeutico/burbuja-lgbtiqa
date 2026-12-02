@@ -9,8 +9,16 @@
  */
 export function triggerZumpVibration(repeatCount = 1) {
   try {
-    if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
     const count = Math.max(1, Math.min(repeatCount, 10));
+    // 1. Puente nativo del APK BurbujaAndroid (vibra siempre sin restricciones del navegador)
+    const nativeBridge = (window as any)?.BurbujaAndroid;
+    if (nativeBridge && typeof nativeBridge.vibrate === 'function') {
+      nativeBridge.vibrate(count);
+      return;
+    }
+
+    // 2. Fallback para navegadores web / PWA
+    if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
     const pattern: number[] = [];
     for (let i = 0; i < count; i++) {
       pattern.push(220, 80, 220, 80, 320);

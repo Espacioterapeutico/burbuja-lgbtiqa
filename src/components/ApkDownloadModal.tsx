@@ -88,7 +88,7 @@ export const ApkDownloadModal: React.FC<ApkDownloadModalProps> = ({
             <Sparkles className="w-3.5 h-3.5 text-emerald-300" />
             <span>¡Nueva actualización disponible!</span>
           </span>
-          <h3 className="text-xl font-black text-white">Burbuja LGBTIQ+ v1.0.0</h3>
+          <h3 className="text-xl font-black text-white">Burbuja LGBTIQ+ v1.0.3</h3>
           <p className="text-xs text-slate-400">
             Instalador oficial directo para tu teléfono Android (.APK).
           </p>

@@ -2260,6 +2260,9 @@ export function App() {
   };
 
   const handleAcceptBubbleRequest = (req: BubbleConnectionRequest) => {
+    const cleanIntro = (req.introMessage || '').replace(/^\[INVITACION_PIN\]\s*/i, '').trim();
+    const isPinInvitation = (req.introMessage || '').includes('[INVITACION_PIN]');
+
     const newContact: Contact = {
       id: req.fromUserId,
       name: req.fromUserName,
@@ -2267,13 +2270,24 @@ export function App() {
       avatar: req.fromUserAvatar,
       pin: req.fromUserPin,
       status: 'disponible',
-      personalMessage: req.introMessage || '¡Acabamos de conectar burbujas! ✨',
+      personalMessage: isPinInvitation
+        ? '¡Bienvenidx a mi Burbuja! ✨'
+        : cleanIntro || '¡Acabamos de conectar burbujas! ✨',
       currentSong: req.song || '',
       distanceKm: req.distanceKm,
       city: req.city,
       allowWhatsAppBridge: false,
       stories: []
     };
+
+    // Si era una invitación con tu PIN, activar inmediatamente la cuenta del nuevo usuario en Supabase
+    if (req.fromUserPin) {
+      supabase
+        .from('profiles')
+        .update({ is_enabled: true })
+        .eq('pin', req.fromUserPin.toUpperCase().trim())
+        .then(() => {});
+    }
 
     setContacts(prev => {
       if (prev.some(c => c.pin === newContact.pin)) return prev;
@@ -2593,6 +2607,112 @@ export function App() {
   };
 
   const totalUnreadCount = contacts.reduce((sum, c) => sum + (c.unreadCount || 0), 0) + officialUnreadCount;
+
+  const isPendingApproval =
+    isLoggedIn &&
+    currentUser.id !== 'guest' &&
+    !authService.isSuperadmin(currentUser) &&
+    currentUser.isEnabled === false;
+
+  const [isCheckingApproval, setIsCheckingApproval] = useState(false);
+
+  const checkApprovalNow = async () => {
+    if (!currentUser?.pin || currentUser.id === 'guest') return;
+    setIsCheckingApproval(true);
+    try {
+      const { data } = await supabase
+        .from('profiles')
+        .select('is_enabled')
+        .eq('pin', currentUser.pin.toUpperCase().trim())
+        .limit(1);
+      if (data && data[0] && data[0].is_enabled === true) {
+        const unlocked = { ...currentUser, isEnabled: true };
+        setCurrentUser(unlocked);
+        try {
+          localStorage.setItem('burbuja_user', JSON.stringify(unlocked));
+        } catch {}
+        confetti({ particleCount: 70, spread: 80, origin: { y: 0.6 } });
+        triggerMsnToast({
+          id: `toast-approved-${Date.now()}`,
+          title: '¡Aceptación confirmada! 🫧✨',
+          message: `${currentUser.referredByName || 'Tu contacto'} aprobó tu entrada a Burbuja LGBTIQA+.`,
+          avatar: '/logo.svg'
+        });
+      }
+    } catch {}
+    finally {
+      setIsCheckingApproval(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isPendingApproval) return;
+    const poll = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        checkApprovalNow();
+      }
+    }, 4500);
+    return () => window.clearInterval(poll);
+  }, [isPendingApproval, currentUser.pin]);
+
+  // Pantalla de bloqueo mientras el dueño del PIN acepta la invitación
+  if (isPendingApproval) {
+    return (
+      <div className="min-h-screen w-full bg-slate-50 text-slate-900 flex flex-col items-center justify-center p-6">
+        <div className="w-full max-w-sm rounded-3xl bg-white border border-purple-200 shadow-2xl p-6 text-center space-y-5">
+          <div className="w-20 h-20 mx-auto rounded-3xl bg-gradient-to-br from-pink-500/15 via-purple-500/15 to-cyan-500/15 border border-purple-200 flex items-center justify-center">
+            <img src="/logo.svg" alt="Burbuja" className="w-12 h-12 animate-pulse" />
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="inline-block px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black uppercase tracking-wider">
+              Cadena de Confianza 🛡️
+            </span>
+            <h2 className="text-lg font-black text-slate-900">
+              En espera de la aceptación
+            </h2>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Enviamos una notificación a{' '}
+              <strong className="text-purple-700">
+                {currentUser.referredByName || currentUser.referredByPin}
+              </strong>{' '}
+              ({currentUser.referredByPin}) para confirmar que te conoce y aprobar tu entrada a{' '}
+              <strong>Burbuja LGBTIQA+</strong>.
+            </p>
+          </div>
+
+          <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-left space-y-1">
+            <p className="text-[11px] font-bold text-slate-700">Tu cuenta creada:</p>
+            <p className="text-xs text-slate-600">
+              <strong>{currentUser.name}</strong> • PIN:{' '}
+              <span className="font-mono font-bold text-pink-600">{currentUser.pin}</span>
+            </p>
+            <p className="text-[10px] text-slate-500">
+              Apenas te acepte, entrarás automáticamente y quedarán conectados como contactos.
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <button
+              type="button"
+              disabled={isCheckingApproval}
+              onClick={checkApprovalNow}
+              className="keep-white w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-pink-500 via-purple-500 to-cyan-500 hover:brightness-110 text-white text-xs font-black shadow-md active:scale-95 transition-all disabled:opacity-60 cursor-pointer"
+            >
+              {isCheckingApproval ? 'Verificando...' : 'Verificar si ya me aceptó'}
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full py-2.5 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold transition-colors cursor-pointer"
+            >
+              Cerrar sesión / Usar otra cuenta
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // Si el usuario está en modo Detox / Desconexión, pantalla completa limpia sin bordes ni contenedor reducido
   if (isLoggedIn && isDetoxActive) {

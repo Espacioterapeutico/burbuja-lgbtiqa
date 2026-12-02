@@ -36,6 +36,7 @@ export interface UserProfile {
   reputationScore: number;
   radarVisible?: boolean; // Si la persona activó su burbuja en el radar de exploración
   city?: string;
+  isEnabled?: boolean;
 }
 
 export interface Contact {

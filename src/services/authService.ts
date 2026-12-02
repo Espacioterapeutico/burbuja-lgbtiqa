@@ -267,8 +267,8 @@ export const authService = {
       invitations_remaining: 3,
       reputation_score: 100,
       radar_visible: false,
-      city: 'Barquisimeto',
-      is_enabled: true
+      city: 'En tu cercanía',
+      is_enabled: false
     };
 
     // Intentamos guardar con columnas de seguridad dedicadas
@@ -292,6 +292,24 @@ export const authService = {
       if (fallbackErr) {
         console.warn('Aviso al insertar en Supabase (guardando respaldo local):', fallbackErr.message);
       }
+    }
+
+    // Enviar solicitud automática de aceptación al dueño del PIN (dispara push FCM vía Webhook)
+    try {
+      await supabase.from('connection_requests').insert([{
+        id: `inv-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        from_user_id: profileData.id,
+        from_user_name: profileData.name,
+        from_user_avatar: profileData.avatar,
+        from_user_pronouns: profileData.pronouns,
+        from_user_pin: newPin,
+        to_user_pin: inviterPin,
+        intro_message: `[INVITACION_PIN] ${profileData.name} se ha unido con tu PIN y espera tu aceptación.`,
+        city: profileData.city,
+        status: 'pendiente'
+      }]);
+    } catch (err) {
+      console.warn('No se pudo crear la solicitud de aprobación al invitador:', err);
     }
 
     try {
@@ -324,7 +342,8 @@ export const authService = {
       invitationsRemaining: profileData.invitations_remaining,
       reputationScore: profileData.reputation_score,
       radarVisible: profileData.radar_visible,
-      city: profileData.city
+      city: profileData.city,
+      isEnabled: false
     };
 
     try {
@@ -410,10 +429,6 @@ export const authService = {
       throw new Error('No se encontró ninguna cuenta registrada con ese PIN o Cédula.');
     }
 
-    if (found.is_enabled === false) {
-      throw new Error('Esta cuenta ha sido inhabilitada por moderación.');
-    }
-
     // Verificar contraseña
     const inputPassHash = hashPassword(cleanPass);
     const storedCedulaField: string = found.cedula_hash || '';
@@ -441,7 +456,8 @@ export const authService = {
       invitationsRemaining: found.invitations_remaining,
       reputationScore: found.reputation_score,
       radarVisible: found.radar_visible,
-      city: found.city
+      city: found.city,
+      isEnabled: found.is_enabled !== false
     };
 
     try {

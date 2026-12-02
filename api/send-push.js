@@ -159,11 +159,14 @@ async function normalizeIncomingBody(rawBody) {
 
     if (rawBody.table === 'connection_requests') {
       const fromName = String(rec.from_user_name || 'Alguien').trim();
+      const isPinInvite = String(rec.intro_message || '').includes('[INVITACION_PIN]');
       return {
         targetPins: rec.to_user_pin ? [rec.to_user_pin] : [],
         excludePin: rec.from_user_pin || '',
         title: 'Burbuja LGBTIQA+',
-        body: `${fromName} ha solicitado ser tu amigx.`,
+        body: isPinInvite
+          ? `${fromName} se ha unido con tu PIN y espera tu aceptación.`
+          : `${fromName} ha solicitado ser tu amigx.`,
         type: 'connection_request',
         icon: '/bubble-icon-192.png',
         tag: `req-${rec.to_user_pin || 'general'}`,

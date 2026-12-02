@@ -1,6 +1,19 @@
 {
   "headers": [
     {
+      "source": "/firebase-messaging-sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        },
+        {
+          "key": "Service-Worker-Allowed",
+          "value": "/"
+        }
+      ]
+    },
+    {
       "source": "/downloads/(.*)\\.apk",
       "headers": [
         {
@@ -28,7 +41,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!downloads/).*)",
+      "source": "/((?!downloads/|api/|firebase-messaging-sw\\.js|manifest\\.json).*)",
       "destination": "/index.html"
     }
   ]

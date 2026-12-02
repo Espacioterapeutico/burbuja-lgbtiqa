@@ -83,11 +83,17 @@
 .keep-white,
 .light-mode .keep-white,
 .community-view .keep-white,
+.light-mode .community-view .text-white,
 .light-mode .community-view-title,
 .light-mode .community-keep-light,
 .light-mode .community-keep-light *,
 .light-mode .community-feed-header * {
   color: #ffffff !important;
+}
+
+.light-mode .community-view .text-slate-200,
+.light-mode .community-view .text-slate-300 {
+  color: #e2e8f0 !important;
 }
 
 .light-mode .community-keep-light-muted,

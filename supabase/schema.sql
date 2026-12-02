@@ -104,6 +104,20 @@ CREATE TABLE IF NOT EXISTS public.reports (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
+-- 7. Tabla de Tokens FCM para Notificaciones Push en Segundo Plano
+CREATE TABLE IF NOT EXISTS public.user_fcm_tokens (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  user_pin TEXT NOT NULL,
+  token TEXT UNIQUE NOT NULL,
+  device_info TEXT,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_fcm_tokens_user_pin ON public.user_fcm_tokens (user_pin);
+CREATE INDEX IF NOT EXISTS idx_user_fcm_tokens_user_id ON public.user_fcm_tokens (user_id);
+
 -- ================================================================
 -- HABILITAR REALTIME EN CHAT Y SOLICITUDES
 -- ================================================================

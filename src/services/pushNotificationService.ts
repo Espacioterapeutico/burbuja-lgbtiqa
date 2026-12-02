@@ -1,0 +1,211 @@
+import { getToken, onMessage, type MessagePayload } from 'firebase/messaging';
+import { FIREBASE_VAPID_KEY, getFirebaseMessaging } from '../lib/firebase';
+import { supabase } from '../lib/supabase';
+
+const TOKEN_STORAGE_KEY = 'burbuja_fcm_token';
+const PUSH_DISABLED_KEY = 'burbuja_push_disabled';
+
+export type PushPermissionState = NotificationPermission | 'unsupported';
+
+export interface SendPushPayload {
+  targetPins?: string[];
+  targetCommunityId?: string;
+  excludePin?: string;
+  broadcastAll?: boolean;
+  title: string;
+  body: string;
+  type?: 'direct_message' | 'community_message' | 'zump' | 'connection_request' | 'broadcast' | 'general';
+  url?: string;
+  icon?: string;
+  tag?: string;
+  communityId?: string;
+  senderPin?: string;
+}
+
+function normalizePin(pin: string): string {
+  return (pin || '').toUpperCase().trim();
+}
+
+function getDeviceInfo(): string {
+  if (typeof navigator === 'undefined') return 'unknown';
+  const ua = navigator.userAgent || '';
+  if (/Android/i.test(ua)) return 'Android Browser/PWA';
+  if (/iPhone|iPad|iPod/i.test(ua)) return 'iOS Safari/PWA';
+  if (/Windows/i.test(ua)) return 'Windows Desktop';
+  if (/Mac/i.test(ua)) return 'macOS Desktop';
+  if (/Linux/i.test(ua)) return 'Linux Desktop';
+  return ua.slice(0, 60) || 'Web';
+}
+
+export const pushNotificationService = {
+  isSupported(): boolean {
+    return (
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      'serviceWorker' in navigator &&
+      window.isSecureContext
+    );
+  },
+
+  getPermissionState(): PushPermissionState {
+    if (!this.isSupported()) return 'unsupported';
+    return Notification.permission;
+  },
+
+  isUserOptedOut(): boolean {
+    try {
+      return localStorage.getItem(PUSH_DISABLED_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  },
+
+  getSavedToken(): string | null {
+    try {
+      return localStorage.getItem(TOKEN_STORAGE_KEY);
+    } catch {
+      return null;
+    }
+  },
+
+  async registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
+    if (!this.isSupported()) return null;
+    try {
+      const existing = await navigator.serviceWorker.getRegistration('/firebase-messaging-sw.js');
+      if (existing) return existing;
+      return await navigator.serviceWorker.register('/firebase-messaging-sw.js', { scope: '/' });
+    } catch (err) {
+      console.warn('[FCM] Error registrando Service Worker:', err);
+      return null;
+    }
+  },
+
+  async requestAndSaveToken(
+    userId: string,
+    userPin: string
+  ): Promise<{ ok: boolean; token?: string; reason?: string }> {
+    if (!this.isSupported()) {
+      return {
+        ok: false,
+        reason: 'Tu navegador o contexto actual no soporta notificaciones push (requiere HTTPS).',
+      };
+    }
+
+    if (!FIREBASE_VAPID_KEY) {
+      return { ok: false, reason: 'Falta configurar la clave VAPID de Firebase.' };
+    }
+
+    try {
+      localStorage.removeItem(PUSH_DISABLED_KEY);
+    } catch {}
+
+    let permission: NotificationPermission = Notification.permission;
+    if (permission === 'default') {
+      permission = await Notification.requestPermission();
+    }
+
+    if (permission !== 'granted') {
+      return {
+        ok: false,
+        reason:
+          permission === 'denied'
+            ? 'Permiso bloqueado en el navegador. Actívalo en la configuración del sitio.'
+            : 'No se concedió permiso de notificaciones.',
+      };
+    }
+
+    const messaging = await getFirebaseMessaging();
+    if (!messaging) {
+      return { ok: false, reason: 'Firebase Cloud Messaging no está soportado en este navegador.' };
+    }
+
+    const swReg = await this.registerServiceWorker();
+    if (!swReg) {
+      return { ok: false, reason: 'No se pudo registrar el Service Worker de notificaciones.' };
+    }
+
+    try {
+      const token = await getToken(messaging, {
+        vapidKey: FIREBASE_VAPID_KEY,
+        serviceWorkerRegistration: swReg,
+      });
+
+      if (!token) {
+        return { ok: false, reason: 'Firebase no devolvió un token FCM válido.' };
+      }
+
+      const cleanPin = normalizePin(userPin);
+      try {
+        localStorage.setItem(TOKEN_STORAGE_KEY, token);
+      } catch {}
+
+      const { error } = await supabase.from('user_fcm_tokens').upsert(
+        {
+          user_id: userId,
+          user_pin: cleanPin,
+          token,
+          device_info: getDeviceInfo(),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'token' }
+      );
+
+      if (error) {
+        console.warn('[FCM] No se pudo guardar el token en Supabase (¿ejecutaste schema.sql?):', error.message);
+      }
+
+      return { ok: true, token };
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.warn('[FCM] Error obteniendo token:', message);
+      return { ok: false, reason: `Error obteniendo token FCM: ${message}` };
+    }
+  },
+
+  async syncIfGranted(userId: string, userPin: string): Promise<void> {
+    if (!userId || userId === 'guest' || !userPin || userPin === 'BL-INVITADO') return;
+    if (!this.isSupported()) return;
+    if (this.isUserOptedOut()) return;
+    if (Notification.permission !== 'granted') return;
+
+    await this.requestAndSaveToken(userId, userPin);
+  },
+
+  async disableForCurrentDevice(): Promise<void> {
+    try {
+      localStorage.setItem(PUSH_DISABLED_KEY, 'true');
+      const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+      if (token) {
+        await supabase.from('user_fcm_tokens').delete().eq('token', token);
+        localStorage.removeItem(TOKEN_STORAGE_KEY);
+      }
+    } catch (err) {
+      console.warn('[FCM] Error desactivando token:', err);
+    }
+  },
+
+  async subscribeForeground(
+    callback: (payload: MessagePayload) => void
+  ): Promise<(() => void) | null> {
+    const messaging = await getFirebaseMessaging();
+    if (!messaging) return null;
+    try {
+      return onMessage(messaging, callback);
+    } catch (err) {
+      console.warn('[FCM] Error suscribiendo mensajes en primer plano:', err);
+      return null;
+    }
+  },
+
+  async sendBackgroundPush(payload: SendPushPayload): Promise<void> {
+    try {
+      await fetch('/api/send-push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+    } catch {
+      // Silencioso: en desarrollo local sin Vercel Functions no debe romper el flujo de chat
+    }
+  },
+};

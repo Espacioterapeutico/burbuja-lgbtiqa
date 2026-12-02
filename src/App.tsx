@@ -25,8 +25,9 @@ import { BottomNavBar, type MainTab } from './components/BottomNavBar';
 import { CommunitiesTab } from './components/CommunitiesTab';
 import { ContactsTab } from './components/ContactsTab';
 import { ProfileTab } from './components/ProfileTab';
-import { playMsnOnlineChime } from './utils/sound';
+import { playMsnOnlineChime, playZumpSound, triggerZumpVibration } from './utils/sound';
 import { authService, SUPERADMIN_PIN } from './services/authService';
+import { pushNotificationService } from './services/pushNotificationService';
 import { supabase } from './lib/supabase';
 import { Logo } from './components/Logo';
 import { ApkDownloadModal } from './components/ApkDownloadModal';
@@ -143,6 +144,49 @@ export function App() {
   const handleToggleTheme = () => {
     setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
   };
+
+  // Sincronización automática de token FCM y recepción de notificaciones push en primer plano
+  useEffect(() => {
+    if (!isLoggedIn || !currentUser?.id || currentUser.id === 'guest') return;
+
+    pushNotificationService.syncIfGranted(currentUser.id, currentUser.pin);
+
+    let unsubscribe: (() => void) | null = null;
+    let isCancelled = false;
+
+    pushNotificationService
+      .subscribeForeground((payload) => {
+        const title = payload.notification?.title || payload.data?.title || 'Burbuja LGBTIQA+ 🫧';
+        const body = payload.notification?.body || payload.data?.body || 'Tienes una nueva notificación.';
+        const type = payload.data?.type || 'general';
+
+        if (type === 'zump') {
+          setIsZumping(true);
+          setTimeout(() => setIsZumping(false), 700);
+        } else {
+          playMsnOnlineChime();
+        }
+
+        triggerMsnToast({
+          id: `toast-fcm-${Date.now()}`,
+          title,
+          message: body,
+          avatar: payload.data?.icon || '/logo.svg',
+        });
+      })
+      .then((unsub) => {
+        if (isCancelled) {
+          unsub?.();
+        } else {
+          unsubscribe = unsub;
+        }
+      });
+
+    return () => {
+      isCancelled = true;
+      unsubscribe?.();
+    };
+  }, [isLoggedIn, currentUser.id, currentUser.pin]);
 
   // Communities dynamic state (inicia con datos ficticios en local dev o vacío en producción)
   const [communities, setCommunities] = useState<Community[]>(() => useMockData ? communitiesMock : []);
@@ -712,6 +756,15 @@ export function App() {
 
           const statsByPin: Record<string, { unreadCount: number; lastMessage: string; lastMessageTime: string }> = {};
           const otherPins = new Set<string>();
+          const pendingZumps: { senderName: string; senderAvatar: string; createdAt: string }[] = [];
+
+          let lastZumpSeenAt = '';
+          try {
+            lastZumpSeenAt = localStorage.getItem(`burbuja_last_zump_seen_${cleanMyPin}`) || '';
+          } catch {}
+          const lastZumpCutoff = lastZumpSeenAt
+            ? new Date(lastZumpSeenAt).getTime()
+            : Date.now() - 24 * 60 * 60 * 1000;
 
           relevant.forEach(m => {
             const parts = (m.community_id || '').replace(/^dm_/, '').split('_');
@@ -740,11 +793,63 @@ export function App() {
             if (!isSentByMe) {
               const lastReadAt = lastReadMap[otherKey] || lastReadMap[otherKey.replace(/[^A-Z0-9]/g, '')] || '1970-01-01T00:00:00.000Z';
               const msgTime = m.created_at || new Date().toISOString();
-              if (new Date(msgTime) > new Date(lastReadAt)) {
+              const msgMs = new Date(msgTime).getTime();
+              if (msgMs > new Date(lastReadAt).getTime()) {
                 statsByPin[otherKey].unreadCount += 1;
+              }
+
+              // Detectar zumbidos recibidos mientras la app estaba cerrada
+              const isZumpMsg = !!m.is_zump || m.text === '⚡ ¡ZUMBIDO!';
+              if (isZumpMsg && msgMs > lastZumpCutoff) {
+                pendingZumps.push({
+                  senderName: m.sender_name || 'Un contacto',
+                  senderAvatar: m.sender_avatar || '/logo.svg',
+                  createdAt: msgTime
+                });
               }
             }
           });
+
+          // Reproducir vibración + temblor por cada zumbido acumulado al abrir la app
+          if (pendingZumps.length > 0) {
+            const newestZumpTime = pendingZumps[0].createdAt;
+            try {
+              localStorage.setItem(`burbuja_last_zump_seen_${cleanMyPin}`, newestZumpTime);
+            } catch {}
+
+            const count = Math.min(pendingZumps.length, 10);
+            const senders = Array.from(new Set(pendingZumps.map(z => z.senderName))).join(', ');
+
+            const firePendingZumps = () => {
+              triggerZumpVibration(count);
+              for (let i = 0; i < count; i++) {
+                setTimeout(() => {
+                  playZumpSound();
+                  setIsZumping(true);
+                  setTimeout(() => setIsZumping(false), 600);
+                }, i * 850);
+              }
+            };
+
+            firePendingZumps();
+            // Fallback por si el navegador móvil bloqueó vibrate antes del primer toque del usuario
+            const onFirstTap = () => {
+              triggerZumpVibration(count);
+              window.removeEventListener('pointerdown', onFirstTap);
+              window.removeEventListener('touchstart', onFirstTap);
+            };
+            window.addEventListener('pointerdown', onFirstTap, { once: true });
+            window.addEventListener('touchstart', onFirstTap, { once: true });
+
+            triggerMsnToast({
+              id: `toast-pending-zump-${Date.now()}`,
+              title: count === 1 ? `⚡ ¡Zumbido de ${senders}!` : `⚡ ¡${count} Zumbidos pendientes!`,
+              message: count === 1
+                ? `${senders} te envió un zumbido mientras no estabas.`
+                : `${senders} te enviaron ${count} zumbidos mientras no estabas.`,
+              avatar: pendingZumps[0].senderAvatar
+            });
+          }
 
           // Actualizar contador y último mensaje del canal oficial
           const officialStats = statsByPin[SUPERADMIN_PIN] || statsByPin[SUPERADMIN_PIN.replace(/[^A-Z0-9]/g, '')] || statsByPin['SUPERADMIN-ROOT'];
@@ -892,11 +997,22 @@ export function App() {
             if (cid.includes(cleanMyPin) || cid.includes(unhyphenMyPin)) {
               const isSentByMe = m.sender_name === currentUser.name || (authService.isSuperadmin(currentUser) && m.sender_name === 'Burbuja LGBTIQ');
               if (!isSentByMe) {
+                const isIncomingZump = !!m.is_zump || m.text === '⚡ ¡ZUMBIDO!';
+                if (isIncomingZump) {
+                  playZumpSound();
+                  triggerZumpVibration(1);
+                  setIsZumping(true);
+                  setTimeout(() => setIsZumping(false), 700);
+                  try {
+                    localStorage.setItem(`burbuja_last_zump_seen_${cleanMyPin}`, m.created_at || new Date().toISOString());
+                  } catch {}
+                }
+
                 // Notificación sonora y visual
                 triggerMsnToast({
                   id: `toast-dm-${Date.now()}`,
-                  title: `Mensaje de ${m.sender_name} 💬`,
-                  message: m.text || 'Te ha enviado una foto o nota de voz.',
+                  title: isIncomingZump ? `⚡ ¡Zumbido de ${m.sender_name}!` : `Mensaje de ${m.sender_name} 💬`,
+                  message: isIncomingZump ? 'Te ha enviado un zumbido para llamar tu atención.' : (m.text || 'Te ha enviado una foto o nota de voz.'),
                   avatar: m.sender_avatar || '/logo.svg'
                 });
                 loadActiveDMs();
@@ -1613,6 +1729,24 @@ export function App() {
       prev.map(c => (c.id === selectedCommunity.id ? { ...c, lastActivityAt: nowIso } : c))
     );
     setSelectedCommunity(prev => (prev.id === selectedCommunity.id ? { ...prev, lastActivityAt: nowIso } : prev));
+
+    // Notificación push en segundo plano a los miembros de la comunidad
+    if (selectedCommunity.id && selectedCommunity.id !== 'none') {
+      pushNotificationService.sendBackgroundPush({
+        targetCommunityId: selectedCommunity.id,
+        excludePin: currentUser.pin,
+        title: isZump
+          ? `⚡ ¡Zump en ${selectedCommunity.name}!`
+          : `${selectedCommunity.icon || '🫧'} ${selectedCommunity.name}`,
+        body: isZump
+          ? `${currentUser.name} envió un ¡Zump! a la sala`
+          : `${currentUser.name}: ${text}`,
+        type: isZump ? 'zump' : 'community_message',
+        tag: `comm-${selectedCommunity.id}`,
+        communityId: selectedCommunity.id,
+        senderPin: currentUser.pin,
+      });
+    }
   };
 
   const handleTriggerZump = () => {
@@ -1936,6 +2070,17 @@ export function App() {
         if (error) console.warn('Supabase insert connection request error:', error);
       });
 
+    // Notificación push en segundo plano al usuario destinatario
+    pushNotificationService.sendBackgroundPush({
+      targetPins: [cleanTargetPin],
+      excludePin: currentUser.pin,
+      title: `🫧 ${newReq.fromUserName} quiere conectar su burbuja`,
+      body: newReq.introMessage,
+      type: 'connection_request',
+      tag: `req-${cleanTargetPin}`,
+      senderPin: newReq.fromUserPin,
+    });
+
     // 2. Persistir en localStorage bajo múltiples claves para garantizar recepción inmediata
     try {
       const keys = [
@@ -2152,6 +2297,15 @@ export function App() {
       message: broadcast.title,
       avatar: currentUser.avatar
     });
+    pushNotificationService.sendBackgroundPush({
+      broadcastAll: true,
+      excludePin: currentUser.pin,
+      title: broadcast.urgency === 'alerta_seguridad' ? `🚨 ${broadcast.title}` : `📢 ${broadcast.title}`,
+      body: broadcast.message || 'Nuevo comunicado oficial en Burbuja LGBTIQA+',
+      type: 'broadcast',
+      tag: 'burbuja-broadcast',
+      senderPin: currentUser.pin,
+    });
   };
 
   const handleSubmitReport = (newRepData: Omit<UserReport, 'id' | 'timestamp' | 'status' | 'inviterAlerted'>) => {
@@ -2172,6 +2326,7 @@ export function App() {
   };
 
   const handleLogout = () => {
+    pushNotificationService.disableForCurrentDevice();
     authService.logout();
     setCurrentUser(guestUser);
     setIsLoggedIn(false);

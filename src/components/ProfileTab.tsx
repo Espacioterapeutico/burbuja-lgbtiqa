@@ -16,11 +16,14 @@ import {
   Sparkles,
   Plus,
   Palette,
-  X
+  X,
+  Bell,
+  BellOff
 } from 'lucide-react';
 import type { UserProfile, UserStatus, StandardUserStatus, CustomStatusItem } from '../types';
 import { parseMusicLink } from '../utils/musicParser';
 import { SUPERADMIN_PIN } from '../services/authService';
+import { pushNotificationService, type PushPermissionState } from '../services/pushNotificationService';
 import { ApkDownloadModal } from './ApkDownloadModal';
 import { getStatusConfig } from './StatusBadge';
 import confetti from 'canvas-confetti';
@@ -79,6 +82,46 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   const [isEditingMsg, setIsEditingMsg] = useState(false);
   const [draftMsg, setDraftMsg] = useState(currentUser.personalMessage);
   const [isApkModalOpen, setIsApkModalOpen] = useState(false);
+
+  // Estado de notificaciones Push (Google FCM en segundo plano)
+  const [pushPermission, setPushPermission] = useState<PushPermissionState>(() =>
+    pushNotificationService.getPermissionState()
+  );
+  const [isPushOptedOut, setIsPushOptedOut] = useState<boolean>(() =>
+    pushNotificationService.isUserOptedOut()
+  );
+  const [isPushLoading, setIsPushLoading] = useState(false);
+  const [pushFeedback, setPushFeedback] = useState<string | null>(null);
+
+  const isPushActive = pushPermission === 'granted' && !isPushOptedOut;
+
+  const handleTogglePushNotifications = async () => {
+    if (isPushLoading) return;
+    setIsPushLoading(true);
+    setPushFeedback(null);
+
+    try {
+      if (isPushActive) {
+        await pushNotificationService.disableForCurrentDevice();
+        setIsPushOptedOut(true);
+        setPushFeedback('Notificaciones en segundo plano pausadas en este dispositivo.');
+      } else {
+        const result = await pushNotificationService.requestAndSaveToken(
+          currentUser.id,
+          currentUser.pin
+        );
+        setPushPermission(pushNotificationService.getPermissionState());
+        if (result.ok) {
+          setIsPushOptedOut(false);
+          setPushFeedback('¡Listo! Recibirás alertas incluso con la app cerrada 🔔');
+        } else {
+          setPushFeedback(result.reason || 'No se pudieron activar las notificaciones.');
+        }
+      }
+    } finally {
+      setIsPushLoading(false);
+    }
+  };
 
   // Estados personalizados
   const [customStatuses, setCustomStatuses] = useState<CustomStatusItem[]>(() => {
@@ -809,6 +852,62 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
             <span>Nueva actualización</span>
           </span>
         </button>
+
+        {/* Notificaciones Push en Segundo Plano (Google FCM) */}
+        <div className="space-y-1.5">
+          <button
+            type="button"
+            disabled={isPushLoading || pushPermission === 'unsupported'}
+            onClick={handleTogglePushNotifications}
+            className={`w-full py-2.5 px-3 rounded-2xl border text-xs font-bold flex items-center justify-between transition-all active:scale-95 shadow-sm disabled:opacity-60 ${
+              isPushActive
+                ? 'bg-purple-950/40 border-purple-500/50 text-purple-200'
+                : 'bg-slate-100 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <div className="flex items-center gap-2 text-left">
+              {isPushActive ? (
+                <Bell className="w-4 h-4 text-purple-400 shrink-0" />
+              ) : (
+                <BellOff className="w-4 h-4 text-slate-400 shrink-0" />
+              )}
+              <div>
+                <span className="block">Notificaciones en Segundo Plano (FCM)</span>
+                <span className="text-[10px] font-normal opacity-80 block">
+                  {pushPermission === 'unsupported'
+                    ? 'Requiere navegador compatible con HTTPS'
+                    : pushPermission === 'denied'
+                    ? 'Bloqueadas en el navegador (revisa permisos)'
+                    : isPushActive
+                    ? 'Alertas activas con la app minimizada o cerrada'
+                    : 'Actívalas para recibir chats, ¡Zump! y solicitudes'}
+                </span>
+              </div>
+            </div>
+            <span
+              className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold shrink-0 ${
+                isPushActive
+                  ? 'bg-purple-500/25 text-purple-300 border border-purple-400/40'
+                  : pushPermission === 'denied'
+                  ? 'bg-rose-500/20 text-rose-400'
+                  : 'bg-pink-500 text-white'
+              }`}
+            >
+              {isPushLoading
+                ? '...'
+                : isPushActive
+                ? 'Activo'
+                : pushPermission === 'denied'
+                ? 'Bloqueado'
+                : 'Activar'}
+            </span>
+          </button>
+          {pushFeedback && (
+            <p className="text-[11px] px-2 text-purple-600 dark:text-purple-300 font-medium">
+              {pushFeedback}
+            </p>
+          )}
+        </div>
 
         {/* Puente Seguro de WhatsApp */}
         {onToggleWhatsAppBridge && (

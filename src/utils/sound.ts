@@ -4,6 +4,26 @@
  * 2. Contact Online chime
  * 3. Alarma / Alerta de reporte
  */
+/**
+ * Activa la vibración física del teléfono al recibir un Zumbido (MSN Nudge)
+ */
+export function triggerZumpVibration(repeatCount = 1) {
+  try {
+    if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+    const count = Math.max(1, Math.min(repeatCount, 10));
+    const pattern: number[] = [];
+    for (let i = 0; i < count; i++) {
+      pattern.push(220, 80, 220, 80, 320);
+      if (i < count - 1) {
+        pattern.push(400); // pausa breve entre zumbidos acumulados
+      }
+    }
+    navigator.vibrate(pattern);
+  } catch (err) {
+    console.warn('Vibration error:', err);
+  }
+}
+
 export function playZumpSound() {
   try {
     const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;

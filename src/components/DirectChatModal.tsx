@@ -19,8 +19,9 @@ import {
   BellOff
 } from 'lucide-react';
 import type { Contact, UserProfile, ChatMessage } from '../types';
-import { playVoiceNoteAudio, stopVoiceNoteAudio, playZumpSound } from '../utils/sound';
+import { playVoiceNoteAudio, stopVoiceNoteAudio, playZumpSound, triggerZumpVibration } from '../utils/sound';
 import { authService, SUPERADMIN_PIN } from '../services/authService';
+import { pushNotificationService } from '../services/pushNotificationService';
 import { supabase } from '../lib/supabase';
 import { useBackHandler } from '../utils/navigationManager';
 
@@ -237,6 +238,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
             const isIncomingZump = !!m.is_zump || m.text === '⚡ ¡ZUMBIDO!';
             if (isIncomingZump) {
               playZumpSound();
+              triggerZumpVibration(1);
               setIsZumping(true);
               setTimeout(() => setIsZumping(false), 700);
             }
@@ -359,6 +361,18 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
       audio_url: audioMsg.audioUrl,
       audio_duration_seconds: audioMsg.audioDurationSeconds
     }]).then(() => {});
+
+    if (contact?.pin) {
+      pushNotificationService.sendBackgroundPush({
+        targetPins: [contact.pin],
+        excludePin: currentUser.pin,
+        title: `🎙️ ${audioMsg.senderName}`,
+        body: `Te envió una nota de voz (${dur}s)`,
+        type: 'direct_message',
+        tag: `dm-${directChatId}`,
+        senderPin: currentUser.pin,
+      });
+    }
   };
 
   // Enviar un Zumbido (WLM Retro Nudge)
@@ -398,6 +412,18 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
       text: zumpMsg.text,
       is_zump: true
     }]).then(() => {});
+
+    if (contact?.pin) {
+      pushNotificationService.sendBackgroundPush({
+        targetPins: [contact.pin],
+        excludePin: currentUser.pin,
+        title: `⚡ ¡Zump de ${zumpMsg.senderName}!`,
+        body: 'Te ha enviado un zumbido en Burbuja LGBTIQA+ 🫧',
+        type: 'zump',
+        tag: `zump-${directChatId}`,
+        senderPin: currentUser.pin,
+      });
+    }
   };
 
   // Enviar mensaje de texto o foto
@@ -458,6 +484,17 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
           setChatList(prev =>
             prev.map(m => (m.id === newMsg.id ? { ...m, deliveryStatus: 'sent' } : m))
           );
+          if (contact?.pin) {
+            pushNotificationService.sendBackgroundPush({
+              targetPins: [contact.pin],
+              excludePin: currentUser.pin,
+              title: `💬 ${newMsg.senderName}`,
+              body: newMsg.text,
+              type: 'direct_message',
+              tag: `dm-${directChatId}`,
+              senderPin: currentUser.pin,
+            });
+          }
         }
       });
   };

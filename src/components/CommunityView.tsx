@@ -730,7 +730,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   return (
     <div
       ref={mainContainerRef}
-      className="community-view relative w-full max-w-md mx-auto h-[calc(100dvh-65px)] sm:h-[740px] bg-black rounded-3xl overflow-hidden shadow-2xl flex flex-col border border-slate-800 animate-in fade-in duration-300"
+      className="community-view fixed inset-x-0 top-0 bottom-[64px] z-30 w-full h-[calc(100dvh-64px)] sm:relative sm:inset-auto sm:z-auto sm:max-w-md sm:mx-auto sm:h-[740px] bg-black rounded-none sm:rounded-3xl overflow-hidden shadow-2xl flex flex-col border-0 sm:border sm:border-slate-800 animate-in fade-in duration-300"
     >
       {/* Burbuja Flotante y Arrastrable de Chat (UNA SOLA BURBUJA de jabón traslúcida) */}
       {!isChatOpen && (
@@ -1308,17 +1308,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         </div>
       )}
 
-      {/* BOTÓN FLOTANTE BURBUJITA CON "+" PARA SUBIR MEDIOS (Speed Dial de Burbujas) */}
+      {/* BOTÓN FLOTANTE BURBUJITA CON "+" PARA SUBIR MEDIOS (Speed Dial de Burbujas Azulito Claro) */}
       {!isChatOpen && (
         <div className="absolute bottom-5 right-3.5 z-40 flex flex-col items-end gap-2.5 pointer-events-auto">
           {isMediaMenuOpen && (
-            <div className="flex flex-col items-end gap-2 mb-1 animate-in fade-in slide-in-from-bottom-4 duration-200">
+            <div className="flex flex-col items-end gap-2.5 mb-1 animate-in fade-in slide-in-from-bottom-4 duration-200">
               {[
-                { mode: 'image' as PostType, label: 'Foto', icon: <ImageIcon className="w-4 h-4 text-white" /> },
-                { mode: 'video' as PostType, label: 'Video', icon: <Video className="w-4 h-4 text-white" /> },
-                { mode: 'audio' as PostType, label: 'Audio', icon: <Mic className="w-4 h-4 text-white" /> },
-                { mode: 'text' as PostType, label: 'Texto', icon: <Type className="w-4 h-4 text-white" /> },
-                { mode: 'poll' as PostType, label: 'Encuesta', icon: <BarChart2 className="w-4 h-4 text-white" /> }
+                { mode: 'image' as PostType, label: 'Foto', icon: <ImageIcon className="w-5 h-5" style={{ color: '#0c4a6e' }} /> },
+                { mode: 'video' as PostType, label: 'Video', icon: <Video className="w-5 h-5" style={{ color: '#0c4a6e' }} /> },
+                { mode: 'audio' as PostType, label: 'Audio', icon: <Mic className="w-5 h-5" style={{ color: '#0c4a6e' }} /> },
+                { mode: 'text' as PostType, label: 'Texto', icon: <Type className="w-5 h-5" style={{ color: '#0c4a6e' }} /> },
+                { mode: 'poll' as PostType, label: 'Encuesta', icon: <BarChart2 className="w-5 h-5" style={{ color: '#0c4a6e' }} /> }
               ].map((item) => (
                 <button
                   key={item.mode}
@@ -1328,13 +1328,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     setStudioInitialMode(item.mode);
                     setIsStudioOpen(true);
                   }}
-                  className="flex items-center gap-2 group cursor-pointer active:scale-95 transition-transform"
+                  className="flex items-center gap-2.5 group cursor-pointer active:scale-95 transition-transform"
                 >
-                  <span className="px-2.5 py-1 rounded-full bg-black/80 backdrop-blur-md border border-white/15 text-[11px] font-bold text-white shadow-lg">
+                  <span
+                    className="px-3 py-1 rounded-full border border-sky-300 text-xs font-extrabold shadow-lg backdrop-blur-md"
+                    style={{
+                      background: 'linear-gradient(135deg, rgba(224,242,254,0.96) 0%, rgba(186,230,253,0.96) 100%)',
+                      color: '#0c4a6e'
+                    }}
+                  >
                     {item.label}
                   </span>
-                  <div className="relative w-11 h-11 flex items-center justify-center drop-shadow-[0_4px_12px_rgba(236,72,153,0.45)]">
-                    <SingleBubbleIcon className="w-11 h-11 absolute inset-0" />
+                  <div
+                    className="relative w-12 h-12 rounded-full flex items-center justify-center border-2 border-sky-200 shadow-[0_6px_16px_rgba(56,189,248,0.45)]"
+                    style={{
+                      background: 'radial-gradient(circle at 30% 25%, #ffffff 0%, #e0f2fe 35%, #7dd3fc 85%, #38bdf8 100%)'
+                    }}
+                  >
+                    <div className="absolute top-1.5 left-2.5 w-3.5 h-1.5 rounded-full bg-white/80 -rotate-30 pointer-events-none" />
                     <div className="relative z-10">{item.icon}</div>
                   </div>
                 </button>
@@ -1342,17 +1353,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             </div>
           )}
 
-          {/* Burbujita Principal con + */}
+          {/* Burbujita Principal Azulito Claro con + */}
           <button
             type="button"
             onClick={() => setIsMediaMenuOpen(prev => !prev)}
-            className={`relative w-13 h-13 flex items-center justify-center transition-transform duration-200 cursor-pointer active:scale-90 drop-shadow-[0_6px_18px_rgba(236,72,153,0.55)] ${
+            className={`relative w-14 h-14 rounded-full flex items-center justify-center border-2 border-sky-200 transition-transform duration-200 cursor-pointer active:scale-90 shadow-[0_8px_22px_rgba(56,189,248,0.55)] ${
               isMediaMenuOpen ? 'rotate-45 scale-105' : 'hover:scale-105'
             }`}
+            style={{
+              background: 'radial-gradient(circle at 30% 25%, #ffffff 0%, #e0f2fe 35%, #7dd3fc 80%, #38bdf8 100%)'
+            }}
             title="Subir foto, video, audio o texto"
           >
-            <SingleBubbleIcon className="w-13 h-13 absolute inset-0" />
-            <Plus className="w-6 h-6 text-white relative z-10 stroke-[2.5]" />
+            <div className="absolute top-2 left-3 w-4 h-1.5 rounded-full bg-white/85 -rotate-30 pointer-events-none" />
+            <Plus className="w-7 h-7 relative z-10 stroke-[2.8]" style={{ color: '#0c4a6e' }} />
           </button>
         </div>
       )}

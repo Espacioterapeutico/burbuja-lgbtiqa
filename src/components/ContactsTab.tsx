@@ -75,9 +75,20 @@ export const ContactsTab: React.FC<ContactsTabProps> = ({
       <div className="space-y-2.5">
         <div className="flex items-center justify-between px-1">
           <div>
-            <h1 className={`text-xl font-black ${theme === 'light' ? 'text-slate-900' : 'text-white'}`}>
-              Contactos y Chats
-            </h1>
+            <div className="flex items-center gap-2">
+              <h1 className={`text-xl font-black ${theme === 'light' ? 'text-slate-900' : 'text-white'}`}>
+                Contacto
+              </h1>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[11px] font-black border ${
+                  theme === 'light'
+                    ? 'bg-pink-100 text-pink-700 border-pink-200'
+                    : 'bg-pink-500/20 text-pink-300 border-pink-500/40'
+                }`}
+              >
+                {contacts.length} {contacts.length === 1 ? 'contacto' : 'contactos'}
+              </span>
+            </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Tus conexiones privadas en la red de confianza
             </p>

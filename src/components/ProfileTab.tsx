@@ -18,7 +18,8 @@ import {
   Palette,
   X,
   Bell,
-  BellOff
+  BellOff,
+  ChevronDown
 } from 'lucide-react';
 import type { UserProfile, UserStatus, StandardUserStatus, CustomStatusItem } from '../types';
 import { parseMusicLink } from '../utils/musicParser';
@@ -82,6 +83,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   const [isEditingMsg, setIsEditingMsg] = useState(false);
   const [draftMsg, setDraftMsg] = useState(currentUser.personalMessage);
   const [isApkModalOpen, setIsApkModalOpen] = useState(false);
+  const [isSecurityOpen, setIsSecurityOpen] = useState(false);
 
   // Estado de notificaciones Push (Google FCM en segundo plano)
   const [pushPermission, setPushPermission] = useState<PushPermissionState>(() =>
@@ -779,13 +781,27 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
         )}
       </div>
 
-      {/* 5. Accesos y Configuración */}
-      <div className={`p-4 rounded-3xl border shadow-md space-y-2.5 ${
+      {/* 5. Accesos y Configuración (Desplegable, recogido por defecto) */}
+      <div className={`p-4 rounded-3xl border shadow-md ${
         theme === 'light' ? 'bg-white border-slate-200' : 'bg-slate-900/90 border-slate-800'
       }`}>
-        <span className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 block mb-1">
-          Opciones y Seguridad
-        </span>
+        <button
+          type="button"
+          onClick={() => setIsSecurityOpen(prev => !prev)}
+          className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+        >
+          <span className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300">
+            Opciones y Seguridad
+          </span>
+          <ChevronDown
+            className={`w-4 h-4 text-slate-500 dark:text-slate-400 transition-transform duration-200 ${
+              isSecurityOpen ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
+
+        {isSecurityOpen && (
+          <div className="space-y-2.5 pt-3 mt-2 border-t border-slate-100 dark:border-slate-800 animate-in fade-in duration-150">
 
         {/* Compartir Pase de Invitación (PIN) */}
         <button
@@ -953,6 +969,8 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
           >
             Eliminar mi cuenta definitivamente
           </button>
+        )}
+          </div>
         )}
       </div>
 

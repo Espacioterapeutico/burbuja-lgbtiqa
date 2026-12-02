@@ -31,7 +31,7 @@ export const ApkDownloadModal: React.FC<ApkDownloadModalProps> = ({ isOpen, onCl
   const [feedback, setFeedback] = useState<string | null>(null);
   const isIOS = isIOSDevice();
 
-  useBackHandler(isOpen, onClose, 'pwa-install-modal');
+  useBackHandler('pwa-install-modal', isOpen, onClose);
 
   useEffect(() => {
     if (!isOpen) return;

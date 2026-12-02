@@ -34,6 +34,7 @@ import { ApkDownloadModal } from './components/ApkDownloadModal';
 import { AdminBottomMenu } from './components/AdminBottomMenu';
 import { BroadcastModal } from './components/BroadcastModal';
 import { BubbleStatusNotificationContainer, type StatusNotificationItem } from './components/BubbleStatusNotification';
+import { decodeStatusFromDb, encodeStatusForDb } from './components/StatusBadge';
 import { PushPermissionBanner } from './components/PushPermissionBanner';
 import { navigationManager } from './utils/navigationManager';
 import { Smartphone } from 'lucide-react';
@@ -1037,14 +1038,19 @@ export function App() {
           const updatedPin = (updated.pin || '').toUpperCase().trim();
           if (updatedPin === cleanMyPin || updated.id === currentUser.id) return;
 
-          const newStatus = updated.status as UserStatus;
+          const decoded = decodeStatusFromDb(updated.status);
+          const newStatus = decoded.status;
 
           setContacts(prev => {
             const match = prev.find(
               c => (c.id && c.id === updated.id) || (updatedPin && c.pin?.toUpperCase().trim() === updatedPin)
             );
             if (!match) return prev;
-            if (match.status === newStatus) return prev;
+            const sameStatus =
+              match.status === newStatus &&
+              (match.customStatusLabel || '') === (decoded.customStatusLabel || '') &&
+              (match.customStatusColor || '') === (decoded.customStatusColor || '');
+            if (sameStatus) return prev;
 
             if (!match.isMuted) {
               triggerBubbleStatusNotification({
@@ -1053,11 +1059,20 @@ export function App() {
                 userAvatar: updated.avatar || match.avatar || '/logo.svg',
                 userPin: updated.pin,
                 status: newStatus,
-                message: getStatusLabelText(newStatus)
+                message: decoded.customStatusLabel || getStatusLabelText(newStatus)
               });
             }
 
-            const nextContacts = prev.map(c => (c.id === match.id ? { ...c, status: newStatus } : c));
+            const nextContacts = prev.map(c =>
+              c.id === match.id
+                ? {
+                    ...c,
+                    status: newStatus,
+                    customStatusLabel: decoded.customStatusLabel,
+                    customStatusColor: decoded.customStatusColor
+                  }
+                : c
+            );
             if (currentUser?.pin) {
               try {
                 localStorage.setItem(`burbuja_contacts_${currentUser.pin.toUpperCase()}`, JSON.stringify(nextContacts));
@@ -1078,12 +1093,23 @@ export function App() {
         const incomingPin = (payload.userPin || '').toUpperCase().trim();
         if (incomingPin === cleanMyPin || payload.userId === currentUser.id) return;
 
+        const decoded = decodeStatusFromDb(
+          payload.newStatus,
+          payload.customStatusLabel,
+          payload.customStatusColor
+        );
+        const newStatus = decoded.status;
+
         setContacts(prev => {
           const match = prev.find(
             c => (c.id && c.id === payload.userId) || (incomingPin && c.pin?.toUpperCase().trim() === incomingPin)
           );
           if (!match) return prev;
-          if (match.status === payload.newStatus) return prev;
+          const sameStatus =
+            match.status === newStatus &&
+            (match.customStatusLabel || '') === (decoded.customStatusLabel || '') &&
+            (match.customStatusColor || '') === (decoded.customStatusColor || '');
+          if (sameStatus) return prev;
 
           if (!match.isMuted) {
             triggerBubbleStatusNotification({
@@ -1091,12 +1117,21 @@ export function App() {
               userName: payload.userName || match.name,
               userAvatar: payload.userAvatar || match.avatar || '/logo.svg',
               userPin: payload.userPin,
-              status: payload.newStatus,
-              message: getStatusLabelText(payload.newStatus)
+              status: newStatus,
+              message: decoded.customStatusLabel || getStatusLabelText(newStatus)
             });
           }
 
-          const nextContacts = prev.map(c => (c.id === match.id ? { ...c, status: payload.newStatus } : c));
+          const nextContacts = prev.map(c =>
+            c.id === match.id
+              ? {
+                  ...c,
+                  status: newStatus,
+                  customStatusLabel: decoded.customStatusLabel,
+                  customStatusColor: decoded.customStatusColor
+                }
+              : c
+          );
           if (currentUser?.pin) {
             try {
               localStorage.setItem(`burbuja_contacts_${currentUser.pin.toUpperCase()}`, JSON.stringify(nextContacts));
@@ -1165,6 +1200,7 @@ export function App() {
 
     // Difundir cambio de estado a otros usuarios conectados en tiempo real
     try {
+      const encodedStatus = encodeStatusForDb(newStatus, customLabel, customColor);
       const statusBroadcastChannel = supabase.channel('burbuja_status_broadcast');
       statusBroadcastChannel.send({
         type: 'broadcast',
@@ -1174,7 +1210,9 @@ export function App() {
           userName: currentUser.name,
           userAvatar: currentUser.avatar,
           userPin: currentUser.pin,
-          newStatus,
+          newStatus: encodedStatus,
+          customStatusLabel: customLabel,
+          customStatusColor: customColor,
           prevStatus: currentUser.status
         }
       });

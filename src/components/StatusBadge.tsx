@@ -58,18 +58,60 @@ export interface ResolvedStatusConfig {
   customColor?: string;
 }
 
+export function encodeStatusForDb(
+  status: UserStatus | string,
+  customLabel?: string,
+  customColor?: string
+): string {
+  if (status && status in STATUS_CONFIG) {
+    return status;
+  }
+  const label = (customLabel || (status && status !== 'personalizado' ? status : 'Personalizado')).trim();
+  const color = (customColor || '#a855f7').trim();
+  return `custom:${color}|${label}`;
+}
+
+export function decodeStatusFromDb(
+  rawStatus: UserStatus | string | undefined,
+  fallbackLabel?: string,
+  fallbackColor?: string
+): { status: UserStatus; customStatusLabel?: string; customStatusColor?: string } {
+  if (rawStatus && typeof rawStatus === 'string' && rawStatus.startsWith('custom:')) {
+    const rest = rawStatus.slice(7);
+    const sepIdx = rest.indexOf('|');
+    if (sepIdx !== -1) {
+      const color = rest.slice(0, sepIdx) || fallbackColor || '#a855f7';
+      const label = rest.slice(sepIdx + 1) || fallbackLabel || 'Personalizado';
+      return {
+        status: 'personalizado',
+        customStatusLabel: label,
+        customStatusColor: color
+      };
+    }
+  }
+  return {
+    status: (rawStatus as UserStatus) || 'disponible',
+    customStatusLabel: fallbackLabel,
+    customStatusColor: fallbackColor
+  };
+}
+
 export function getStatusConfig(
   status: UserStatus | string | undefined,
   customLabel?: string,
   customColor?: string
 ): ResolvedStatusConfig {
-  if (status && status in STATUS_CONFIG) {
-    return STATUS_CONFIG[status as StandardUserStatus];
+  const decoded = decodeStatusFromDb(status, customLabel, customColor);
+  if (decoded.status && decoded.status in STATUS_CONFIG) {
+    return STATUS_CONFIG[decoded.status as StandardUserStatus];
   }
 
   // Si es un estado personalizado
-  const color = customColor || '#a855f7';
-  const label = customLabel || (status && status !== 'personalizado' ? status : 'Personalizado');
+  const color = decoded.customStatusColor || customColor || '#a855f7';
+  const label =
+    decoded.customStatusLabel ||
+    customLabel ||
+    (decoded.status && decoded.status !== 'personalizado' ? decoded.status : 'Personalizado');
 
   return {
     label,

@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase';
 import type { UserProfile } from '../types';
+import { encodeStatusForDb } from '../components/StatusBadge';
 
 export const SUPERADMIN_PIN = 'BL-94X7A';
 export const SUPERADMIN_DEFAULT_PASS = 'Admin2026*';
@@ -694,7 +695,13 @@ export const authService = {
     if (updates.name !== undefined) dbUpdates.name = updates.name;
     if (updates.pronouns !== undefined) dbUpdates.pronouns = updates.pronouns;
     if (updates.avatar !== undefined) dbUpdates.avatar = updates.avatar;
-    if (updates.status !== undefined) dbUpdates.status = updates.status;
+    if (updates.status !== undefined) {
+      dbUpdates.status = encodeStatusForDb(
+        updates.status,
+        updates.customStatusLabel,
+        updates.customStatusColor
+      );
+    }
     if (updates.personalMessage !== undefined) dbUpdates.personal_message = updates.personalMessage;
     if (updates.currentSong !== undefined) dbUpdates.current_song = updates.currentSong;
     if (updates.allowWhatsAppBridge !== undefined) dbUpdates.allow_whatsapp_bridge = updates.allowWhatsAppBridge;

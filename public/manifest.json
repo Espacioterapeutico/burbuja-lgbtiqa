@@ -1,22 +1,23 @@
 {
   "name": "Burbuja LGBTIQA+",
   "short_name": "Burbuja",
-  "description": "Espacio seguro LGBTIQA+ para Barquisimeto & Lara",
+  "description": "Espacio seguro LGBTIQA+ para conectar en tu cercanía",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",
-  "theme_color": "#a855f7",
+  "theme_color": "#ffffff",
   "icons": [
     {
-      "src": "/logo.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/pwa-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "/favicon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml"
+      "src": "/pwa-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
     }
   ]
 }

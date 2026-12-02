@@ -11,7 +11,8 @@ import {
   EyeOff,
   Eye,
   Compass,
-  ArrowRight
+  ArrowRight,
+  Trash2
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import type { Contact } from '../types';
@@ -19,18 +20,33 @@ import { VOICE_EFFECT_OPTIONS } from '../utils/voiceEffects';
 import { useBackHandler } from '../utils/navigationManager';
 import { TextBubbleFrame } from './TextBubbleFrame';
 
+function formatStoryRelativeAge(createdAt?: string, fallback?: string): string {
+  if (!createdAt) return fallback || 'Reciente';
+  const diffMs = Date.now() - new Date(createdAt).getTime();
+  if (!Number.isFinite(diffMs) || diffMs < 60_000) return 'Justo ahora';
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 60) return `Hace ${mins} min`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `Hace ${hours} h`;
+  return 'Hace 24 h';
+}
+
 interface StoryViewerModalProps {
   contact: Contact | null;
   isOpen: boolean;
   onClose: () => void;
   onJoinCommunityFromStory?: (communityId: string) => void;
+  canDelete?: boolean;
+  onDeleteStory?: (storyId: string) => void;
 }
 
 export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
   contact,
   isOpen,
   onClose,
-  onJoinCommunityFromStory
+  onJoinCommunityFromStory,
+  canDelete = false,
+  onDeleteStory
 }) => {
   const [storyIndex, setStoryIndex] = useState(0);
   const [reactions, setReactions] = useState<{ emoji: string; count: number }[]>([
@@ -331,12 +347,32 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
                 <p className="keep-white text-sm font-bold text-white leading-tight truncate drop-shadow">{contact.name}</p>
                 <div className="flex items-center gap-1.5">
                   <span className="text-[11px] text-pink-300 font-medium truncate">{contact.pronouns}</span>
-                  <span className="text-[11px] text-slate-300 shrink-0">• {currentStory.timestamp}</span>
+                  <span className="text-[11px] text-slate-300 shrink-0">
+                    • {formatStoryRelativeAge(currentStory.createdAt, currentStory.timestamp)}
+                  </span>
                 </div>
               </div>
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              {canDelete && onDeleteStory && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const idToDelete = currentStory.id;
+                    onDeleteStory(idToDelete);
+                    if (stories.length <= 1) {
+                      onClose();
+                    } else if (storyIndex >= stories.length - 1) {
+                      setStoryIndex(Math.max(0, storyIndex - 1));
+                    }
+                  }}
+                  title="Eliminar esta historia"
+                  className="keep-white p-2 text-rose-300 hover:text-white bg-rose-950/60 hover:bg-rose-600/80 rounded-full backdrop-blur-sm transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
               {(storyType === 'video' || currentStory.musicPreviewUrl) && (
                 <button
                   type="button"

@@ -1982,6 +1982,39 @@ export function App() {
     }
   };
 
+  const handleDeleteMyStory = (storyId: string) => {
+    mediaContentService.deleteStory(storyId);
+
+    setMyStories(prev => {
+      const updated = prev.filter(s => s.id !== storyId);
+      try {
+        localStorage.setItem(`burbuja_my_stories_${currentUser.pin.toUpperCase()}`, JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+
+    setOfficialStories(prev => {
+      const updated = prev.filter(s => s.id !== storyId);
+      try {
+        localStorage.setItem('burbuja_official_stories', JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+
+    setSelectedStoryContact(prev => {
+      if (!prev) return null;
+      const remaining = (prev.stories || []).filter(s => s.id !== storyId);
+      return remaining.length > 0 ? { ...prev, stories: remaining } : null;
+    });
+
+    triggerMsnToast({
+      id: `toast-del-story-${Date.now()}`,
+      title: 'Historia eliminada 🗑️',
+      message: 'Tu historia fue borrada correctamente.',
+      avatar: currentUser.avatar
+    });
+  };
+
   const handleViewMyStory = () => {
     if (myStories.length === 0) return;
     const selfContact: Contact = {
@@ -2804,6 +2837,7 @@ export function App() {
           setIsOfficialStoryCreation(false);
         }}
         onPublishStory={handlePublishMyStory}
+        onDeleteStory={handleDeleteMyStory}
         onJoinCommunityFromStory={handleJoinCommunityFromStory}
         isAdmin={authService.isSuperadmin(currentUser)}
         isOfficialStoryCreation={isOfficialStoryCreation}

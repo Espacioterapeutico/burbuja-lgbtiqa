@@ -61,6 +61,7 @@ interface GlobalModalsProps {
   onCloseStoryViewer: () => void;
   onCloseCreateStory: () => void;
   onPublishStory: (payload: MediaStudioPayload) => Promise<void> | void;
+  onDeleteStory?: (storyId: string) => void;
   onJoinCommunityFromStory?: (communityId: string) => void;
   isAdmin?: boolean;
   isOfficialStoryCreation?: boolean;
@@ -136,6 +137,7 @@ export const GlobalModals: React.FC<GlobalModalsProps> = ({
   onCloseStoryViewer,
   onCloseCreateStory,
   onPublishStory,
+  onDeleteStory,
   onJoinCommunityFromStory,
   isAdmin = false,
   isOfficialStoryCreation = false,
@@ -210,6 +212,13 @@ export const GlobalModals: React.FC<GlobalModalsProps> = ({
         isOpen={!!selectedStoryContact}
         onClose={onCloseStoryViewer}
         onJoinCommunityFromStory={onJoinCommunityFromStory}
+        canDelete={
+          !!selectedStoryContact &&
+          (selectedStoryContact.id === currentUser.id ||
+            (selectedStoryContact.pin || '').toUpperCase().trim() === (currentUser.pin || '').toUpperCase().trim() ||
+            (!!isAdmin && selectedStoryContact.id === 'superadmin-root'))
+        }
+        onDeleteStory={onDeleteStory}
       />
 
       {/* Create Story Modal */}

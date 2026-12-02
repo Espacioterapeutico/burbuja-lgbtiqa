@@ -27,8 +27,8 @@ messaging.onBackgroundMessage((payload) => {
     payload.data?.body ||
     'Tienes una nueva notificación en tu espacio seguro.';
 
-  const icon = payload.notification?.icon || payload.data?.icon || '/bubble-notification-icon.svg';
-  const badge = '/bubble-notification-icon.svg';
+  const icon = payload.notification?.icon || payload.data?.icon || '/bubble-icon-192.png';
+  const badge = '/bubble-badge-96.png';
   const isZump = payload.data?.type === 'zump';
 
   const options = {

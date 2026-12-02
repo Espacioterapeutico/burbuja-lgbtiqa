@@ -166,7 +166,19 @@ export const mediaContentService = {
   },
 
   /**
-   * Carga las historias activas (últimas 24h) de un conjunto de PINs
+   * Elimina una Historia de Supabase inmediatamente
+   */
+  async deleteStory(storyId: string): Promise<void> {
+    if (!storyId) return;
+    try {
+      await supabase.from('chat_messages').delete().eq('id', storyId);
+    } catch (err) {
+      console.warn('Error eliminando historia de Supabase:', err);
+    }
+  },
+
+  /**
+   * Carga las historias activas (últimas 24h) de un conjunto de PINs y purga automáticamente las vencidas
    */
   async fetchActiveStoriesByPins(pins: string[]): Promise<Record<string, StoryItem[]>> {
     const result: Record<string, StoryItem[]> = {};
@@ -175,12 +187,22 @@ export const mediaContentService = {
     const cleanPins = Array.from(new Set(pins.map(p => p.toUpperCase().trim()).filter(Boolean)));
     const communityIds = cleanPins.map(p => `${STORY_PREFIX}${p}`);
     const cutoff = Date.now() - STORY_TTL_MS;
+    const cutoffIso = new Date(cutoff).toISOString();
+
+    // Purga automática en segundo plano de historias vencidas (>24h) para liberar BD
+    supabase
+      .from('chat_messages')
+      .delete()
+      .in('community_id', communityIds)
+      .lt('created_at', cutoffIso)
+      .then(() => {});
 
     try {
       const { data, error } = await supabase
         .from('chat_messages')
         .select('*')
         .in('community_id', communityIds)
+        .gte('created_at', cutoffIso)
         .order('created_at', { ascending: false })
         .limit(100);
 
@@ -195,7 +217,10 @@ export const mediaContentService = {
             if (story && story.id) {
               if (!result[pin]) result[pin] = [];
               if (!result[pin].some(s => s.id === story.id)) {
-                result[pin].push(story);
+                result[pin].push({
+                  ...story,
+                  createdAt: story.createdAt || row.created_at
+                });
               }
             }
           } catch {}

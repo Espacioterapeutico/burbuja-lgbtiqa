@@ -158,13 +158,14 @@ async function normalizeIncomingBody(rawBody) {
     const rec = rawBody.record;
 
     if (rawBody.table === 'connection_requests') {
+      const fromName = String(rec.from_user_name || 'Alguien').trim();
       return {
         targetPins: rec.to_user_pin ? [rec.to_user_pin] : [],
         excludePin: rec.from_user_pin || '',
         title: 'Burbuja LGBTIQA+',
-        body: 'Te ha llegado una nueva solicitud.',
+        body: `${fromName} ha solicitado ser tu amigx.`,
         type: 'connection_request',
-        icon: '/bubble-notification-icon.svg',
+        icon: '/bubble-icon-192.png',
         tag: `req-${rec.to_user_pin || 'general'}`,
         senderPin: rec.from_user_pin || '',
       };
@@ -172,7 +173,7 @@ async function normalizeIncomingBody(rawBody) {
 
     if (rawBody.table === 'chat_messages') {
       const communityId = String(rec.community_id || '');
-      const senderName = String(rec.sender_name || '');
+      const senderName = String(rec.sender_name || '').trim();
       const isZump = !!rec.is_zump || rec.text === '⚡ ¡ZUMBIDO!';
 
       // Buscar PIN del remitente para excluirlo y no auto-notificarlo
@@ -199,9 +200,9 @@ async function normalizeIncomingBody(rawBody) {
           title: 'Burbuja LGBTIQA+',
           body: isZump
             ? `${senderName || 'Alguien'} te ha enviado un zumbido ⚡`
-            : 'Te ha llegado un mensaje privado.',
+            : `${senderName || 'Alguien'} te envió un mensaje.`,
           type: isZump ? 'zump' : 'direct_message',
-          icon: '/bubble-notification-icon.svg',
+          icon: '/bubble-icon-192.png',
           tag: `dm-${communityId}`,
           communityId,
           senderPin,
@@ -227,7 +228,7 @@ async function normalizeIncomingBody(rawBody) {
           ? `${senderName || 'Alguien'} te ha enviado un zumbido ⚡`
           : `Tienes nuevos mensajes en la comunidad ${communityName}.`,
         type: isZump ? 'zump' : 'community_message',
-        icon: '/bubble-notification-icon.svg',
+        icon: '/bubble-icon-192.png',
         tag: `comm-${communityId}`,
         communityId,
         senderPin,
@@ -269,7 +270,7 @@ export default async function handler(req, res) {
       body: messageBody,
       type = 'general',
       url = '/',
-      icon = '/bubble-notification-icon.svg',
+      icon = '/bubble-icon-192.png',
       tag = 'burbuja-notification',
       communityId = '',
       senderPin = '',
@@ -321,7 +322,7 @@ export default async function handler(req, res) {
               },
               notification: {
                 icon: String(icon),
-                badge: '/bubble-notification-icon.svg',
+                badge: '/bubble-badge-96.png',
                 tag: String(tag),
                 renotify: true,
               },

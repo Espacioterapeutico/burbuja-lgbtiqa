@@ -34,6 +34,7 @@ import { ApkDownloadModal } from './components/ApkDownloadModal';
 import { AdminBottomMenu } from './components/AdminBottomMenu';
 import { BroadcastModal } from './components/BroadcastModal';
 import { BubbleStatusNotificationContainer, type StatusNotificationItem } from './components/BubbleStatusNotification';
+import { PushPermissionBanner } from './components/PushPermissionBanner';
 import { navigationManager } from './utils/navigationManager';
 import { Smartphone } from 'lucide-react';
 import confetti from 'canvas-confetti';
@@ -2647,6 +2648,22 @@ export function App() {
           </>
         )}
       </main>
+
+      {/* Banner emergente para activar notificaciones Push (Google FCM) */}
+      <PushPermissionBanner
+        currentUser={currentUser}
+        isLoggedIn={isLoggedIn}
+        theme={theme}
+        onActivated={() => {
+          playMsnOnlineChime();
+          triggerMsnToast({
+            id: `toast-fcm-enabled-${Date.now()}`,
+            title: '🔔 Notificaciones activadas',
+            message: 'Recibirás mensajes, ¡Zump! ⚡ y solicitudes aunque cierres la app.',
+            avatar: '/logo.svg',
+          });
+        }}
+      />
 
       {/* Barra de Navegación Inferior Fija (Estilo WhatsApp) */}
       {isLoggedIn && (

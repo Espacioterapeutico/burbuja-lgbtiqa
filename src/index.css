@@ -96,6 +96,43 @@
   color: #e2e8f0 !important;
 }
 
+/* El Estudio de Medios (TikTok/IG) siempre mantiene lienzo oscuro y alto contraste */
+.light-mode .studio-dark-canvas {
+  background-color: #020617 !important;
+  color: #ffffff !important;
+}
+.light-mode .studio-dark-canvas .text-white {
+  color: #ffffff !important;
+}
+.light-mode .studio-dark-canvas .text-slate-200,
+.light-mode .studio-dark-canvas .text-slate-300 {
+  color: #e2e8f0 !important;
+}
+.light-mode .studio-dark-canvas .text-slate-400 {
+  color: #94a3b8 !important;
+}
+.light-mode .studio-dark-canvas .bg-slate-950 {
+  background-color: #020617 !important;
+}
+.light-mode .studio-dark-canvas .bg-slate-900,
+.light-mode .studio-dark-canvas .bg-slate-900\/80,
+.light-mode .studio-dark-canvas .bg-slate-900\/90 {
+  background-color: #0f172a !important;
+}
+.light-mode .studio-dark-canvas .bg-slate-800 {
+  background-color: #1e293b !important;
+}
+.light-mode .studio-dark-canvas input,
+.light-mode .studio-dark-canvas textarea {
+  color: #ffffff !important;
+  background-color: #0f172a !important;
+  border-color: #334155 !important;
+}
+.light-mode .studio-dark-canvas input::placeholder,
+.light-mode .studio-dark-canvas textarea::placeholder {
+  color: #94a3b8 !important;
+}
+
 .light-mode .community-keep-light-muted,
 .light-mode .community-keep-light-muted * {
   color: #cbd5e1 !important;

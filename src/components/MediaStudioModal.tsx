@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   X,
+  ArrowLeft,
+  ArrowRight,
   Camera,
   Video,
   Mic,
@@ -22,7 +24,9 @@ import {
   Plus,
   Trash2,
   Image as ImageIcon,
-  Wand2
+  Wand2,
+  Smile,
+  SlidersHorizontal
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import type { PostType, VoiceEffect } from '../types';
@@ -69,9 +73,9 @@ interface MediaStudioModalProps {
 
 const IMAGE_FILTERS = [
   { id: 'none', label: 'Normal', css: 'none' },
-  { id: 'bw', label: 'B&N', css: 'grayscale(100%) contrast(1.15)' },
-  { id: 'vintage', label: 'Vintage', css: 'sepia(45%) contrast(1.05) brightness(0.95)' },
   { id: 'vibrant', label: 'Vibrante', css: 'saturate(1.75) contrast(1.08)' },
+  { id: 'vintage', label: 'Vintage', css: 'sepia(45%) contrast(1.05) brightness(0.95)' },
+  { id: 'bw', label: 'B&N', css: 'grayscale(100%) contrast(1.15)' },
   { id: 'neon', label: 'Neón', css: 'saturate(1.9) hue-rotate(15deg) contrast(1.15)' },
   { id: 'warm', label: 'Cálido', css: 'sepia(25%) saturate(1.3) brightness(1.05)' },
   { id: 'cool', label: 'Frío', css: 'hue-rotate(185deg) saturate(1.15) brightness(1.02)' },
@@ -105,17 +109,19 @@ const FONT_PRESETS = [
 const PRIDE_STICKERS = ['🏳️‍🌈', '🏳️‍⚧️', '🫧', '💖', '✨', '🔥', '🫂', '🌈', '👑', '⚡'];
 
 interface BlurStroke {
-  x: number; // 0..1 normalized
-  y: number; // 0..1 normalized
-  r: number; // normalized radius
+  x: number;
+  y: number;
+  r: number;
 }
 
 interface PlacedSticker {
   id: string;
   emoji: string;
-  x: number; // 0..1
-  y: number; // 0..1
+  x: number;
+  y: number;
 }
+
+type ActiveToolDrawer = 'none' | 'text' | 'stickers' | 'music' | 'trim' | 'filters';
 
 export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
   isOpen,
@@ -127,12 +133,22 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
   defaultIsOfficial = false,
   onPublish
 }) => {
+  const [step, setStep] = useState<'edit' | 'details'>('edit');
   const [mode, setMode] = useState<PostType>(initialMode);
+  const [activeTool, setActiveTool] = useState<ActiveToolDrawer>('none');
+  const [postTitle, setPostTitle] = useState('');
   const [caption, setCaption] = useState('');
   const [isSensitive, setIsSensitive] = useState(false);
   const [isOfficialStory, setIsOfficialStory] = useState(defaultIsOfficial);
   const [isPublishing, setIsPublishing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Swipe filter feedback pill
+  const [filterIndex, setFilterIndex] = useState(0);
+  const [filterBadgeText, setFilterBadgeText] = useState<string | null>(null);
+  const swipeStartXRef = useRef<number | null>(null);
+  const filterBadgeTimerRef = useRef<any>(null);
+  const selectedFilter = IMAGE_FILTERS[filterIndex] || IMAGE_FILTERS[0];
 
   // --- CAMERA / LIVE CAPTURE STATE ---
   const [isCameraOpen, setIsCameraOpen] = useState(false);
@@ -147,10 +163,10 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
 
   // --- PHOTO EDITOR STATE ---
   const [rawImageUrl, setRawImageUrl] = useState<string | null>(null);
-  const [selectedFilter, setSelectedFilter] = useState(IMAGE_FILTERS[0]);
+  const [bakedPreviewDataUrl, setBakedPreviewDataUrl] = useState<string | null>(null);
   const [photoOverlayText, setPhotoOverlayText] = useState('');
   const [photoTextColor, setPhotoTextColor] = useState('#ffffff');
-  const [photoTextPos, setPhotoTextPos] = useState({ x: 0.5, y: 0.8 });
+  const [photoTextPos, setPhotoTextPos] = useState({ x: 0.5, y: 0.78 });
   const [stickers, setStickers] = useState<PlacedSticker[]>([]);
   const [isBlurBrushActive, setIsBlurBrushActive] = useState(false);
   const [blurStrokes, setBlurStrokes] = useState<BlurStroke[]>([]);
@@ -172,8 +188,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const videoOverlayImgInputRef = useRef<HTMLInputElement | null>(null);
 
-  // --- MUSIC STATE (Video / Photo) ---
-  const [showMusicPanel, setShowMusicPanel] = useState(false);
+  // --- MUSIC STATE ---
   const [musicQuery, setMusicQuery] = useState('');
   const [musicResults, setMusicResults] = useState<MusicSearchResult[]>([]);
   const [isSearchingMusic, setIsSearchingMusic] = useState(false);
@@ -210,13 +225,23 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
 
   // Back button handler
   useBackHandler('media-studio-modal', isOpen, () => {
+    if (step === 'details') {
+      setStep('edit');
+      return;
+    }
+    if (activeTool !== 'none') {
+      setActiveTool('none');
+      return;
+    }
     stopAllStreams();
     onClose();
   }, 35);
 
   useEffect(() => {
     if (isOpen) {
+      setStep('edit');
       setMode(initialMode);
+      setActiveTool('none');
       setIsOfficialStory(defaultIsOfficial);
       setErrorMsg(null);
     } else {
@@ -239,6 +264,32 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
     }
   };
 
+  // --- SWIPE HORIZONTAL PARA CAMBIAR FILTROS (ESTILO TIKTOK / IG) ---
+  const changeFilterByDelta = (delta: number) => {
+    setFilterIndex(prev => {
+      const next = (prev + delta + IMAGE_FILTERS.length) % IMAGE_FILTERS.length;
+      const f = IMAGE_FILTERS[next];
+      setFilterBadgeText(`${f.label} (${next + 1}/${IMAGE_FILTERS.length})`);
+      if (filterBadgeTimerRef.current) clearTimeout(filterBadgeTimerRef.current);
+      filterBadgeTimerRef.current = setTimeout(() => setFilterBadgeText(null), 1600);
+      return next;
+    });
+  };
+
+  const handleSwipeStart = (clientX: number) => {
+    if (isBlurBrushActive) return;
+    swipeStartXRef.current = clientX;
+  };
+
+  const handleSwipeEnd = (clientX: number) => {
+    if (isBlurBrushActive || swipeStartXRef.current === null) return;
+    const dx = clientX - swipeStartXRef.current;
+    swipeStartXRef.current = null;
+    if (Math.abs(dx) > 45) {
+      changeFilterByDelta(dx < 0 ? 1 : -1);
+    }
+  };
+
   // --- LIVE CAMERA ---
   const startCamera = async (desiredFacing: 'user' | 'environment' = facingMode) => {
     setErrorMsg(null);
@@ -258,7 +309,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
         }
       }, 60);
     } catch {
-      setErrorMsg('No pudimos acceder a la cámara. Revisa los permisos o sube un archivo de tu galería.');
+      setErrorMsg('No pudimos acceder a la cámara. Revisa los permisos o elige de tu galería.');
     }
   };
 
@@ -311,7 +362,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
         });
       }, 1000);
     } catch {
-      setErrorMsg('Tu navegador no soporta grabación directa de video. Puedes subir un video desde tu galería.');
+      setErrorMsg('Tu navegador no soporta grabación directa de video. Sube uno de tu galería.');
     }
   };
 
@@ -329,7 +380,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
     setBlurStrokes([]);
     setStickers([]);
     setPhotoOverlayText('');
-    setSelectedFilter(IMAGE_FILTERS[0]);
+    setFilterIndex(0);
 
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -358,9 +409,9 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
     const img = loadedImageRef.current;
     if (!canvas || !img) return;
 
-    const maxDim = 900;
+    const maxDim = 960;
     let w = img.naturalWidth || 720;
-    let h = img.naturalHeight || 900;
+    let h = img.naturalHeight || 960;
     if (w > maxDim || h > maxDim) {
       if (w > h) {
         h = Math.round((h * maxDim) / w);
@@ -381,7 +432,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
     ctx.drawImage(img, 0, 0, w, h);
     ctx.restore();
 
-    // Pincel de privacidad (pixelado/blur sobre zonas marcadas)
+    // Pincel de privacidad (blur)
     if (blurStrokes.length > 0) {
       blurStrokes.forEach((stroke) => {
         const cx = stroke.x * w;
@@ -399,7 +450,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
       });
     }
 
-    // Stickers colocados
+    // Stickers
     stickers.forEach((st) => {
       ctx.save();
       const fontSize = Math.round(Math.min(w, h) * 0.12);
@@ -423,7 +474,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
       const lineHeight = fontSize * 1.25;
       lines.forEach((line, idx) => {
         const ly = ty + (idx - (lines.length - 1) / 2) * lineHeight;
-        ctx.fillStyle = 'rgba(0,0,0,0.55)';
+        ctx.fillStyle = 'rgba(0,0,0,0.58)';
         const metrics = ctx.measureText(line);
         const padX = 16;
         const padY = 8;
@@ -438,10 +489,10 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
   };
 
   useEffect(() => {
-    if (rawImageUrl && loadedImageRef.current) {
+    if (step === 'edit' && rawImageUrl && loadedImageRef.current) {
       renderPhotoCanvas();
     }
-  }, [rawImageUrl, selectedFilter, photoOverlayText, photoTextColor, photoTextPos, stickers, blurStrokes]);
+  }, [step, rawImageUrl, filterIndex, photoOverlayText, photoTextColor, photoTextPos, stickers, blurStrokes]);
 
   const handleCanvasPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = photoCanvasRef.current;
@@ -452,7 +503,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
 
     if (isBlurBrushActive) {
       setBlurStrokes(prev => [...prev, { x: nx, y: ny, r: 0.08 }]);
-    } else if (photoOverlayText.trim()) {
+    } else if (photoOverlayText.trim() && activeTool === 'text') {
       setPhotoTextPos({ x: nx, y: ny });
     }
   };
@@ -497,9 +548,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
   };
 
   const handleTogglePreviewSong = (url: string) => {
-    if (!musicAudioRef.current) {
-      musicAudioRef.current = new Audio();
-    }
+    if (!musicAudioRef.current) musicAudioRef.current = new Audio();
     if (playingPreviewUrl === url) {
       musicAudioRef.current.pause();
       setPlayingPreviewUrl(null);
@@ -517,7 +566,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
     setLocalMusicFile(file);
     setSelectedMusicTrack(file.name.replace(/\.[^.]+$/, ''));
     setSelectedMusicUrl(URL.createObjectURL(file));
-    setShowMusicPanel(false);
+    setActiveTool('none');
     e.target.value = '';
   };
 
@@ -558,7 +607,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
         });
       }, 1000);
     } catch {
-      setErrorMsg('No pudimos acceder al micrófono. Revisa los permisos del navegador.');
+      setErrorMsg('No pudimos acceder al micrófono. Revisa los permisos.');
     }
   };
 
@@ -583,6 +632,29 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
     }
   };
 
+  // Verificar si ya hay contenido listo para avanzar al paso "Siguiente"
+  const canProceedToDetails = (() => {
+    if (isCameraOpen || isRecordingAudio) return false;
+    if (mode === 'image') return !!rawImageUrl;
+    if (mode === 'video') return !!videoFile;
+    if (mode === 'audio') return !!processedAudioBlob;
+    if (mode === 'text') return textBody.trim().length > 0;
+    if (mode === 'poll') return pollQuestion.trim().length > 0 && pollOptions.filter(o => o.trim()).length >= 2;
+    return false;
+  })();
+
+  // Pasar del Paso 1 (Edición) al Paso 2 (Título, Descripción y Publicar)
+  const handleGoToDetails = () => {
+    setErrorMsg(null);
+    setActiveTool('none');
+    if (mode === 'image' && photoCanvasRef.current) {
+      try {
+        setBakedPreviewDataUrl(photoCanvasRef.current.toDataURL('image/webp', 0.88));
+      } catch {}
+    }
+    setStep('details');
+  };
+
   // --- PUBLISH ---
   const handleFinalPublish = async () => {
     setErrorMsg(null);
@@ -591,7 +663,6 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
     try {
       const folder = target === 'story' ? 'stories' : 'communities';
 
-      // Subir música local si el usuario subió un MP3 propio
       let finalMusicUrl = selectedMusicUrl || undefined;
       if (localMusicFile) {
         const musicRes = await storageService.uploadMedia(localMusicFile, 'audio');
@@ -599,24 +670,30 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
       }
 
       if (mode === 'image') {
-        if (!rawImageUrl || !photoCanvasRef.current) {
-          setErrorMsg('Elige una foto de tu galería o toma una con la cámara.');
+        let blob: Blob;
+        if (bakedPreviewDataUrl) {
+          const resp = await fetch(bakedPreviewDataUrl);
+          blob = await resp.blob();
+        } else if (photoCanvasRef.current) {
+          blob = await new Promise((resolve, reject) => {
+            photoCanvasRef.current?.toBlob(
+              b => (b ? resolve(b) : reject(new Error('Error procesando imagen'))),
+              'image/webp',
+              0.84
+            );
+          });
+        } else {
+          setErrorMsg('Elige o toma una foto primero.');
           setIsPublishing(false);
           return;
         }
-        const blob: Blob = await new Promise((resolve, reject) => {
-          photoCanvasRef.current?.toBlob(
-            b => (b ? resolve(b) : reject(new Error('Error procesando imagen'))),
-            'image/webp',
-            0.84
-          );
-        });
         const bakedFile = new File([blob], `burbuja-photo-${Date.now()}.webp`, { type: 'image/webp' });
         const upload = await storageService.uploadMedia(bakedFile, folder);
 
         await onPublish({
           type: 'image',
           mediaUrl: upload.url,
+          title: postTitle.trim() || undefined,
           content: caption.trim() || 'Compartiendo un momento en Burbuja 🫧',
           musicTrack: selectedMusicTrack || undefined,
           musicPreviewUrl: finalMusicUrl,
@@ -640,6 +717,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
           type: 'video',
           videoUrl: upload.url,
           mediaUrl: upload.url,
+          title: postTitle.trim() || undefined,
           content: caption.trim() || 'Nuevo video en Burbuja 🎬',
           filterCss: selectedFilter.css !== 'none' ? selectedFilter.css : undefined,
           trimStart,
@@ -668,6 +746,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
           audioUrl: upload.url,
           audioDurationSeconds: Math.max(1, audioRecordSeconds),
           audioEffect: selectedVoiceEffect,
+          title: postTitle.trim() || undefined,
           content: caption.trim() || 'Nota de voz en Burbuja 🎙️',
           postBg: audioBg,
           isOfficialStory
@@ -680,6 +759,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
         }
         await onPublish({
           type: 'text',
+          title: postTitle.trim() || undefined,
           content: textBody.trim(),
           postBg: textBg,
           textColor,
@@ -696,7 +776,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
         await onPublish({
           type: 'poll',
           title: pollQuestion.trim(),
-          content: pollQuestion.trim(),
+          content: caption.trim() || pollQuestion.trim(),
           pollQuestion: pollQuestion.trim(),
           pollOptions: cleanOpts.map((text, idx) => ({ id: `opt-${idx}`, text, votes: 0 })),
           postBg: pollBg
@@ -721,170 +801,208 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
   if (!isOpen) return null;
 
   const modes: { id: PostType; label: string; icon: React.ReactNode }[] = [
-    { id: 'image', label: 'Foto', icon: <Camera className="w-4 h-4" /> },
-    { id: 'video', label: 'Video', icon: <Video className="w-4 h-4" /> },
-    { id: 'audio', label: 'Audio', icon: <Mic className="w-4 h-4" /> },
-    { id: 'text', label: 'Texto', icon: <Type className="w-4 h-4" /> },
-    ...(target === 'community' ? [{ id: 'poll' as PostType, label: 'Encuesta', icon: <BarChart2 className="w-4 h-4" /> }] : [])
+    { id: 'image', label: 'Foto', icon: <Camera className="w-3.5 h-3.5" /> },
+    { id: 'video', label: 'Video', icon: <Video className="w-3.5 h-3.5" /> },
+    { id: 'audio', label: 'Audio', icon: <Mic className="w-3.5 h-3.5" /> },
+    { id: 'text', label: 'Texto', icon: <Type className="w-3.5 h-3.5" /> },
+    ...(target === 'community' ? [{ id: 'poll' as PostType, label: 'Encuesta', icon: <BarChart2 className="w-3.5 h-3.5" /> }] : [])
   ];
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/95 backdrop-blur-xl animate-in fade-in duration-200 p-0 sm:p-4">
-      <div className="relative w-full max-w-md h-full sm:h-[90vh] sm:max-h-[780px] sm:rounded-3xl bg-slate-950 border border-slate-800 flex flex-col overflow-hidden shadow-2xl">
-        {/* Top Bar */}
-        <div className="px-4 py-3 border-b border-slate-800/80 flex items-center justify-between bg-slate-900/80 shrink-0">
+    <div className="studio-dark-canvas fixed inset-0 z-[80] flex items-center justify-center bg-black/95 backdrop-blur-xl animate-in fade-in duration-200 sm:p-4">
+      <div
+        className="relative w-full max-w-md h-[100dvh] sm:h-[90vh] sm:max-h-[780px] sm:rounded-3xl bg-slate-950 border-0 sm:border sm:border-slate-800 flex flex-col overflow-hidden shadow-2xl"
+        style={{ backgroundColor: '#020617', color: '#ffffff' }}
+      >
+        {/* ==================== HEADER SIEMPRE VISIBLE (CON SIGUIENTE / PUBLICAR) ==================== */}
+        <div
+          className="px-3.5 py-3 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0 z-30"
+          style={{ backgroundColor: '#0f172a' }}
+        >
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-pink-500 via-purple-500 to-cyan-500 flex items-center justify-center shadow">
-              <Sparkles className="w-3.5 h-3.5 text-white" />
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (step === 'details') {
+                  setStep('edit');
+                } else {
+                  stopAllStreams();
+                  onClose();
+                }
+              }}
+              className="p-2 rounded-full bg-slate-800 hover:bg-slate-700 transition-colors cursor-pointer shrink-0"
+              style={{ color: '#ffffff' }}
+              title={step === 'details' ? 'Volver a editar' : 'Cerrar'}
+            >
+              {step === 'details' ? <ArrowLeft className="w-4 h-4" /> : <X className="w-4 h-4" />}
+            </button>
             <div className="min-w-0">
-              <h3 className="text-sm font-black text-white truncate">
-                {target === 'story' ? 'Crear Historia (24h)' : `Publicar en ${communityName || 'Comunidad'}`}
+              <h3 className="text-sm font-black truncate" style={{ color: '#ffffff' }}>
+                {step === 'details'
+                  ? 'Detalles y Publicar'
+                  : target === 'story'
+                  ? 'Nueva Historia (24h)'
+                  : communityName || 'Nueva Publicación'}
               </h3>
-              <p className="text-[10px] text-slate-400 truncate">
-                Estudio Burbuja • Publicación verificada con tu PIN
+              <p className="text-[10px] truncate" style={{ color: '#94a3b8' }}>
+                {step === 'details'
+                  ? 'Paso 2 de 2 • Agrega título y descripción'
+                  : 'Paso 1 de 2 • Edita tu contenido'}
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              stopAllStreams();
-              onClose();
-            }}
-            className="p-2 rounded-full bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
+          {/* Botón Primario en Header (NUNCA se pierde en móvil) */}
+          {step === 'edit' ? (
+            <button
+              type="button"
+              disabled={!canProceedToDetails}
+              onClick={handleGoToDetails}
+              className="px-4 py-2 rounded-full bg-gradient-to-r from-pink-600 to-purple-600 disabled:opacity-35 text-xs font-black flex items-center gap-1 shadow-lg active:scale-95 transition-all cursor-pointer shrink-0"
+              style={{ color: '#ffffff' }}
+            >
+              <span>Siguiente</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={isPublishing}
+              onClick={handleFinalPublish}
+              className="px-4 py-2 rounded-full bg-gradient-to-r from-pink-600 via-purple-600 to-cyan-600 disabled:opacity-50 text-xs font-black flex items-center gap-1.5 shadow-lg active:scale-95 transition-all cursor-pointer shrink-0"
+              style={{ color: '#ffffff' }}
+            >
+              {isPublishing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              <span>{isPublishing ? 'Subiendo...' : 'Publicar'}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Selector de Modos (solo en Paso 1) */}
+        {step === 'edit' && (
+          <div
+            className="px-3 py-2 border-b border-slate-800/70 flex items-center justify-around gap-1 shrink-0 overflow-x-auto no-scrollbar z-20"
+            style={{ backgroundColor: '#020617' }}
           >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Selector de Burbujas (Modos) */}
-        <div className="px-3 py-2.5 bg-slate-900/50 border-b border-slate-800/60 flex items-center justify-around gap-1.5 shrink-0 overflow-x-auto no-scrollbar">
-          {modes.map((m) => {
-            const active = mode === m.id;
-            return (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => {
-                  stopAllStreams();
-                  setMode(m.id);
-                  setErrorMsg(null);
-                }}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer shrink-0 border ${
-                  active
-                    ? 'bg-gradient-to-r from-pink-600 to-purple-600 text-white border-pink-400/60 shadow-lg shadow-pink-900/30'
-                    : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
-                }`}
-              >
-                {m.icon}
-                <span>{m.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Área Principal Scrollable */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar">
-          {errorMsg && (
-            <div className="p-2.5 rounded-xl bg-rose-950/70 border border-rose-500/40 text-rose-200 text-xs font-medium">
-              ⚠️ {errorMsg}
-            </div>
-          )}
-
-          {/* ==================== MODO CÁMARA EN VIVO ==================== */}
-          {isCameraOpen && (mode === 'image' || mode === 'video') && (
-            <div className="relative aspect-[3/4] w-full rounded-2xl overflow-hidden bg-black border border-slate-700">
-              <video
-                ref={cameraVideoRef}
-                autoPlay
-                playsInline
-                muted
-                className={`w-full h-full object-cover ${facingMode === 'user' ? '-scale-x-100' : ''}`}
-              />
-
-              {isRecordingVideo && (
-                <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-rose-600 text-white text-xs font-black flex items-center gap-1.5 animate-pulse">
-                  <span className="w-2 h-2 rounded-full bg-white" />
-                  <span>00:{String(videoRecordSeconds).padStart(2, '0')} / 00:45</span>
-                </div>
-              )}
-
-              <div className="absolute bottom-4 inset-x-0 flex items-center justify-center gap-5">
+            {modes.map((m) => {
+              const active = mode === m.id;
+              return (
                 <button
+                  key={m.id}
                   type="button"
-                  onClick={() => startCamera(facingMode === 'user' ? 'environment' : 'user')}
-                  className="p-3 rounded-full bg-black/60 text-white border border-white/20 backdrop-blur-md cursor-pointer"
-                  title="Cambiar cámara"
+                  onClick={() => {
+                    stopAllStreams();
+                    setMode(m.id);
+                    setActiveTool('none');
+                    setErrorMsg(null);
+                  }}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer shrink-0 border ${
+                    active
+                      ? 'bg-gradient-to-r from-pink-600 to-purple-600 border-pink-400/60 shadow'
+                      : 'bg-slate-900 border-slate-800'
+                  }`}
+                  style={{ color: active ? '#ffffff' : '#cbd5e1' }}
                 >
-                  <SwitchCamera className="w-5 h-5" />
+                  {m.icon}
+                  <span>{m.label}</span>
                 </button>
+              );
+            })}
+          </div>
+        )}
 
-                {mode === 'image' ? (
-                  <button
-                    type="button"
-                    onClick={handleCapturePhotoFromCamera}
-                    className="w-16 h-16 rounded-full bg-white border-4 border-pink-500 shadow-2xl active:scale-90 transition-transform cursor-pointer"
-                    title="Tomar foto"
-                  />
-                ) : isRecordingVideo ? (
-                  <button
-                    type="button"
-                    onClick={handleStopVideoRecording}
-                    className="w-16 h-16 rounded-full bg-rose-600 border-4 border-white flex items-center justify-center shadow-2xl active:scale-90 transition-transform cursor-pointer"
-                    title="Detener grabación"
-                  >
-                    <Square className="w-6 h-6 text-white fill-white" />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleStartVideoRecording}
-                    className="w-16 h-16 rounded-full bg-rose-500 border-4 border-white shadow-2xl active:scale-90 transition-transform cursor-pointer"
-                    title="Grabar video"
-                  />
-                )}
+        {errorMsg && (
+          <div className="mx-3 mt-2 p-2.5 rounded-xl bg-rose-950/90 border border-rose-500/50 text-xs font-bold shrink-0" style={{ color: '#fecdd3' }}>
+            ⚠️ {errorMsg}
+          </div>
+        )}
 
-                <button
-                  type="button"
-                  onClick={stopAllStreams}
-                  className="p-3 rounded-full bg-black/60 text-white border border-white/20 backdrop-blur-md cursor-pointer"
-                  title="Cancelar cámara"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-          )}
+        {/* ==================== PASO 1: ESTUDIO DE EDICIÓN FULL-SCREEN (TIKTOK / IG) ==================== */}
+        {step === 'edit' && (
+          <div className="flex-1 relative flex flex-col overflow-hidden bg-black">
+            {/* Inputs ocultos */}
+            <input ref={photoInputRef} type="file" accept="image/*" className="hidden" onChange={handleSelectPhotoFile} />
+            <input ref={videoInputRef} type="file" accept="video/*" className="hidden" onChange={handleSelectVideoFile} />
+            <input ref={videoOverlayImgInputRef} type="file" accept="image/*" className="hidden" onChange={handleSelectVideoOverlayImage} />
+            <input ref={localMusicInputRef} type="file" accept="audio/*" className="hidden" onChange={handleSelectLocalMusic} />
 
-          {/* ==================== 1. MODO FOTO ==================== */}
-          {mode === 'image' && !isCameraOpen && (
-            <div className="space-y-3">
-              <input
-                ref={photoInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={handleSelectPhotoFile}
-              />
-
-              {!rawImageUrl ? (
-                <div className="aspect-[4/5] w-full rounded-2xl border-2 border-dashed border-slate-700 bg-slate-900/60 flex flex-col items-center justify-center gap-4 p-6 text-center">
-                  <div className="w-16 h-16 rounded-full bg-pink-500/15 border border-pink-500/40 flex items-center justify-center">
-                    <Camera className="w-8 h-8 text-pink-400" />
+            {/* CÁMARA EN VIVO (FOTO O VIDEO) */}
+            {isCameraOpen && (mode === 'image' || mode === 'video') && (
+              <div className="relative flex-1 w-full bg-black overflow-hidden">
+                <video
+                  ref={cameraVideoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className={`w-full h-full object-cover ${facingMode === 'user' ? '-scale-x-100' : ''}`}
+                />
+                {isRecordingVideo && (
+                  <div className="absolute top-4 left-4 px-3 py-1 rounded-full bg-rose-600 text-xs font-black flex items-center gap-1.5 animate-pulse" style={{ color: '#ffffff' }}>
+                    <span className="w-2 h-2 rounded-full bg-white" />
+                    <span>00:{String(videoRecordSeconds).padStart(2, '0')} / 00:45</span>
                   </div>
-                  <div>
-                    <p className="text-sm font-bold text-white">Agrega una foto a tu Burbuja</p>
-                    <p className="text-xs text-slate-400 mt-1">
-                      Aplica filtros, añade texto, stickers LGBTIQA+ o difumina zonas privadas
+                )}
+                <div className="absolute bottom-6 inset-x-0 flex items-center justify-center gap-6">
+                  <button
+                    type="button"
+                    onClick={() => startCamera(facingMode === 'user' ? 'environment' : 'user')}
+                    className="p-3.5 rounded-full bg-black/60 border border-white/25 backdrop-blur-md cursor-pointer"
+                    style={{ color: '#ffffff' }}
+                  >
+                    <SwitchCamera className="w-5 h-5" />
+                  </button>
+                  {mode === 'image' ? (
+                    <button
+                      type="button"
+                      onClick={handleCapturePhotoFromCamera}
+                      className="w-18 h-18 rounded-full bg-white border-4 border-pink-500 shadow-2xl active:scale-90 transition-transform cursor-pointer"
+                    />
+                  ) : isRecordingVideo ? (
+                    <button
+                      type="button"
+                      onClick={handleStopVideoRecording}
+                      className="w-18 h-18 rounded-full bg-rose-600 border-4 border-white flex items-center justify-center shadow-2xl active:scale-90 transition-transform cursor-pointer"
+                    >
+                      <Square className="w-6 h-6 fill-white" style={{ color: '#ffffff' }} />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleStartVideoRecording}
+                      className="w-18 h-18 rounded-full bg-rose-500 border-4 border-white shadow-2xl active:scale-90 transition-transform cursor-pointer"
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={stopAllStreams}
+                    className="p-3.5 rounded-full bg-black/60 border border-white/25 backdrop-blur-md cursor-pointer"
+                    style={{ color: '#ffffff' }}
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* 1. EDITOR DE FOTO ESTILO IG/TIKTOK (SWIPE PARA FILTROS + BARRA LATERAL) */}
+            {mode === 'image' && !isCameraOpen && (
+              !rawImageUrl ? (
+                <div className="flex-1 flex flex-col items-center justify-center gap-5 p-6 text-center bg-slate-950">
+                  <div className="w-20 h-20 rounded-full bg-pink-500/15 border border-pink-500/40 flex items-center justify-center">
+                    <Camera className="w-9 h-9 text-pink-400" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-base font-black" style={{ color: '#ffffff' }}>Sube o toma una foto</p>
+                    <p className="text-xs max-w-xs" style={{ color: '#94a3b8' }}>
+                      Desliza hacia los lados para cambiar de filtro, agrega texto, stickers o difumina zonas privadas.
                     </p>
                   </div>
-                  <div className="flex gap-2.5 w-full max-w-xs">
+                  <div className="flex gap-3 w-full max-w-xs">
                     <button
                       type="button"
                       onClick={() => photoInputRef.current?.click()}
-                      className="flex-1 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 border border-slate-700 cursor-pointer"
+                      className="flex-1 py-3 px-4 rounded-2xl bg-slate-800 hover:bg-slate-700 text-xs font-black flex items-center justify-center gap-2 border border-slate-700 cursor-pointer"
+                      style={{ color: '#ffffff' }}
                     >
                       <Upload className="w-4 h-4 text-cyan-400" />
                       Galería
@@ -892,7 +1010,8 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                     <button
                       type="button"
                       onClick={() => startCamera('environment')}
-                      className="flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-pink-600 to-purple-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
+                      className="flex-1 py-3 px-4 rounded-2xl bg-gradient-to-r from-pink-600 to-purple-600 text-xs font-black flex items-center justify-center gap-2 shadow-lg cursor-pointer"
+                      style={{ color: '#ffffff' }}
                     >
                       <Camera className="w-4 h-4" />
                       Cámara
@@ -900,205 +1019,156 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                   </div>
                 </div>
               ) : (
-                <>
-                  {/* Canvas Interactivo */}
-                  <div className="relative rounded-2xl overflow-hidden bg-black border border-slate-800 flex items-center justify-center">
-                    <canvas
-                      ref={photoCanvasRef}
-                      onPointerDown={(e) => {
-                        setIsDrawingBlur(true);
-                        handleCanvasPointer(e);
+                <div
+                  className="relative flex-1 w-full bg-black flex items-center justify-center overflow-hidden select-none"
+                  onTouchStart={(e) => handleSwipeStart(e.touches[0].clientX)}
+                  onTouchEnd={(e) => handleSwipeEnd(e.changedTouches[0].clientX)}
+                  onMouseDown={(e) => handleSwipeStart(e.clientX)}
+                  onMouseUp={(e) => handleSwipeEnd(e.clientX)}
+                >
+                  <canvas
+                    ref={photoCanvasRef}
+                    onPointerDown={(e) => {
+                      setIsDrawingBlur(true);
+                      handleCanvasPointer(e);
+                    }}
+                    onPointerMove={(e) => {
+                      if (isDrawingBlur && isBlurBrushActive) handleCanvasPointer(e);
+                    }}
+                    onPointerUp={() => setIsDrawingBlur(false)}
+                    onPointerLeave={() => setIsDrawingBlur(false)}
+                    className={`max-h-full max-w-full w-auto h-auto object-contain ${isBlurBrushActive ? 'touch-none cursor-crosshair' : ''}`}
+                  />
+
+                  {/* Insignia flotante de filtro al deslizar */}
+                  {filterBadgeText && (
+                    <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 px-4 py-1.5 rounded-full bg-black/75 backdrop-blur-md border border-white/20 text-xs font-black animate-in fade-in zoom-in-95 pointer-events-none" style={{ color: '#ffffff' }}>
+                      ✨ {filterBadgeText}
+                    </div>
+                  )}
+
+                  {/* Hint superior de Swipe de Filtros */}
+                  {!filterBadgeText && !isBlurBrushActive && (
+                    <div className="absolute top-3 left-3 z-20 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/15 text-[10px] font-bold pointer-events-none" style={{ color: '#e2e8f0' }}>
+                      ↔ Desliza para filtros • {selectedFilter.label}
+                    </div>
+                  )}
+
+                  {isBlurBrushActive && (
+                    <div className="absolute top-3 left-3 z-20 flex items-center gap-1.5">
+                      <span className="px-2.5 py-1 rounded-full bg-cyan-600 text-[10px] font-black" style={{ color: '#ffffff' }}>
+                        🖌️ Desliza para difuminar
+                      </span>
+                      {blurStrokes.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setBlurStrokes(prev => prev.slice(0, -3))}
+                          className="p-1.5 rounded-full bg-black/70 border border-white/20 cursor-pointer"
+                          style={{ color: '#ffffff' }}
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {selectedMusicTrack && (
+                    <div className="absolute bottom-3 left-3 z-20 max-w-[65%] px-3 py-1 rounded-full bg-black/70 backdrop-blur-md border border-pink-400/40 text-[11px] font-bold flex items-center gap-1.5 truncate" style={{ color: '#fbcfe8' }}>
+                      <Music className="w-3.5 h-3.5 text-pink-400 shrink-0 animate-pulse" />
+                      <span className="truncate">{selectedMusicTrack}</span>
+                    </div>
+                  )}
+
+                  {/* BARRA LATERAL DERECHA FLOTANTE (ESTILO TIKTOK / IG) */}
+                  <div className="absolute right-2.5 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-2.5">
+                    {[
+                      { id: 'text' as ActiveToolDrawer, label: 'Texto', icon: <Type className="w-4 h-4" /> },
+                      { id: 'filters' as ActiveToolDrawer, label: 'Filtros', icon: <SlidersHorizontal className="w-4 h-4" /> },
+                      { id: 'stickers' as ActiveToolDrawer, label: 'Stickers', icon: <Smile className="w-4 h-4" /> },
+                      { id: 'music' as ActiveToolDrawer, label: 'Música', icon: <Music className="w-4 h-4" /> }
+                    ].map(tool => (
+                      <button
+                        key={tool.id}
+                        type="button"
+                        onClick={() => {
+                          setIsBlurBrushActive(false);
+                          setActiveTool(prev => (prev === tool.id ? 'none' : tool.id));
+                        }}
+                        className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-90 transition-transform"
+                      >
+                        <div
+                          className={`p-2.5 rounded-full backdrop-blur-md border shadow-lg ${
+                            activeTool === tool.id
+                              ? 'bg-pink-600 border-pink-300'
+                              : 'bg-black/60 border-white/20'
+                          }`}
+                          style={{ color: '#ffffff' }}
+                        >
+                          {tool.icon}
+                        </div>
+                        <span className="text-[9px] font-bold drop-shadow" style={{ color: '#ffffff' }}>
+                          {tool.label}
+                        </span>
+                      </button>
+                    ))}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTool('none');
+                        setIsBlurBrushActive(prev => !prev);
                       }}
-                      onPointerMove={(e) => {
-                        if (isDrawingBlur && isBlurBrushActive) handleCanvasPointer(e);
-                      }}
-                      onPointerUp={() => setIsDrawingBlur(false)}
-                      onPointerLeave={() => setIsDrawingBlur(false)}
-                      className="max-h-[340px] w-auto max-w-full object-contain touch-none cursor-crosshair"
-                    />
+                      className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-90 transition-transform"
+                    >
+                      <div
+                        className={`p-2.5 rounded-full backdrop-blur-md border shadow-lg ${
+                          isBlurBrushActive ? 'bg-cyan-600 border-cyan-300' : 'bg-black/60 border-white/20'
+                        }`}
+                        style={{ color: '#ffffff' }}
+                      >
+                        <EyeOff className="w-4 h-4" />
+                      </div>
+                      <span className="text-[9px] font-bold drop-shadow" style={{ color: '#ffffff' }}>Blur</span>
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => {
                         setRawImageUrl(null);
-                        setBlurStrokes([]);
-                        setStickers([]);
+                        setActiveTool('none');
+                        setIsBlurBrushActive(false);
                       }}
-                      className="absolute top-2.5 right-2.5 p-1.5 rounded-full bg-black/70 text-white hover:bg-rose-600 transition-colors cursor-pointer"
-                      title="Cambiar foto"
+                      className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-90 transition-transform"
                     >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                    {isBlurBrushActive && (
-                      <div className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-cyan-600/90 text-white text-[10px] font-bold">
-                        🖌️ Desliza el dedo para difuminar
+                      <div className="p-2.5 rounded-full bg-rose-950/80 border border-rose-500/40 backdrop-blur-md shadow-lg" style={{ color: '#fda4af' }}>
+                        <Trash2 className="w-4 h-4" />
                       </div>
-                    )}
-                  </div>
-
-                  {/* Barra de Herramientas de Foto */}
-                  <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-                    <button
-                      type="button"
-                      onClick={() => setIsBlurBrushActive(prev => !prev)}
-                      className={`px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 border shrink-0 cursor-pointer ${
-                        isBlurBrushActive
-                          ? 'bg-cyan-600 text-white border-cyan-400'
-                          : 'bg-slate-900 text-slate-300 border-slate-700'
-                      }`}
-                    >
-                      <EyeOff className="w-3.5 h-3.5" />
-                      Pincel Blur
-                    </button>
-
-                    {blurStrokes.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setBlurStrokes(prev => prev.slice(0, -3))}
-                        className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-900 text-slate-300 border border-slate-700 flex items-center gap-1 shrink-0 cursor-pointer"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        Deshacer Blur
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => setShowMusicPanel(prev => !prev)}
-                      className={`px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 border shrink-0 cursor-pointer ${
-                        selectedMusicTrack
-                          ? 'bg-pink-600/20 text-pink-300 border-pink-500/50'
-                          : 'bg-slate-900 text-slate-300 border-slate-700'
-                      }`}
-                    >
-                      <Music className="w-3.5 h-3.5" />
-                      {selectedMusicTrack ? selectedMusicTrack.slice(0, 16) : 'Música'}
+                      <span className="text-[9px] font-bold drop-shadow" style={{ color: '#fda4af' }}>Quitar</span>
                     </button>
                   </div>
+                </div>
+              )
+            )}
 
-                  {/* Filtros básicos */}
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Filtros</p>
-                    <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
-                      {IMAGE_FILTERS.map((f) => (
-                        <button
-                          key={f.id}
-                          type="button"
-                          onClick={() => setSelectedFilter(f)}
-                          className={`px-3 py-1.5 rounded-xl text-[11px] font-bold shrink-0 border transition-all cursor-pointer ${
-                            selectedFilter.id === f.id
-                              ? 'bg-pink-600 text-white border-pink-400'
-                              : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-600'
-                          }`}
-                        >
-                          {f.label}
-                        </button>
-                      ))}
-                    </div>
+            {/* 2. EDITOR DE VIDEO ESTILO TIKTOK / IG (SWIPE PARA FILTROS + BARRA LATERAL) */}
+            {mode === 'video' && !isCameraOpen && (
+              !videoPreviewUrl ? (
+                <div className="flex-1 flex flex-col items-center justify-center gap-5 p-6 text-center bg-slate-950">
+                  <div className="w-20 h-20 rounded-full bg-purple-500/15 border border-purple-500/40 flex items-center justify-center">
+                    <Video className="w-9 h-9 text-purple-400" />
                   </div>
-
-                  {/* Texto sobre la foto */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Texto sobre la foto (toca la foto para moverlo)
-                      </p>
-                      <div className="flex gap-1">
-                        {TEXT_COLORS.map((c) => (
-                          <button
-                            key={c}
-                            type="button"
-                            onClick={() => setPhotoTextColor(c)}
-                            className={`w-4 h-4 rounded-full border cursor-pointer ${photoTextColor === c ? 'scale-125 border-pink-400' : 'border-slate-600'}`}
-                            style={{ backgroundColor: c }}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                    <input
-                      type="text"
-                      value={photoOverlayText}
-                      onChange={(e) => setPhotoOverlayText(e.target.value)}
-                      placeholder="Escribe texto para colocar encima..."
-                      className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-pink-500"
-                    />
-                  </div>
-
-                  {/* Stickers LGBTIQA+ */}
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Stickers</p>
-                      {stickers.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setStickers([])}
-                          className="text-[10px] text-rose-400 hover:underline cursor-pointer"
-                        >
-                          Quitar stickers
-                        </button>
-                      )}
-                    </div>
-                    <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
-                      {PRIDE_STICKERS.map((em) => (
-                        <button
-                          key={em}
-                          type="button"
-                          onClick={() =>
-                            setStickers(prev => [
-                              ...prev,
-                              {
-                                id: `st-${Date.now()}-${Math.random()}`,
-                                emoji: em,
-                                x: 0.2 + Math.random() * 0.6,
-                                y: 0.2 + Math.random() * 0.5
-                              }
-                            ])
-                          }
-                          className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 hover:border-pink-500 flex items-center justify-center text-lg shrink-0 active:scale-90 transition-transform cursor-pointer"
-                        >
-                          {em}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-
-          {/* ==================== 2. MODO VIDEO ==================== */}
-          {mode === 'video' && !isCameraOpen && (
-            <div className="space-y-3">
-              <input
-                ref={videoInputRef}
-                type="file"
-                accept="video/*"
-                className="hidden"
-                onChange={handleSelectVideoFile}
-              />
-              <input
-                ref={videoOverlayImgInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={handleSelectVideoOverlayImage}
-              />
-
-              {!videoPreviewUrl ? (
-                <div className="aspect-[4/5] w-full rounded-2xl border-2 border-dashed border-slate-700 bg-slate-900/60 flex flex-col items-center justify-center gap-4 p-6 text-center">
-                  <div className="w-16 h-16 rounded-full bg-purple-500/15 border border-purple-500/40 flex items-center justify-center">
-                    <Video className="w-8 h-8 text-purple-400" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold text-white">Sube o graba un video corto</p>
-                    <p className="text-xs text-slate-400 mt-1">
-                      Recorta duración, aplica filtros, superpón imágenes/texto y agrega música (máx. 25 MB)
+                  <div className="space-y-1">
+                    <p className="text-base font-black" style={{ color: '#ffffff' }}>Sube o graba un video</p>
+                    <p className="text-xs max-w-xs" style={{ color: '#94a3b8' }}>
+                      Desliza para filtros, recorta duración, añade texto, imagen encima y música (máx. 25 MB).
                     </p>
                   </div>
-                  <div className="flex gap-2.5 w-full max-w-xs">
+                  <div className="flex gap-3 w-full max-w-xs">
                     <button
                       type="button"
                       onClick={() => videoInputRef.current?.click()}
-                      className="flex-1 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 border border-slate-700 cursor-pointer"
+                      className="flex-1 py-3 px-4 rounded-2xl bg-slate-800 hover:bg-slate-700 text-xs font-black flex items-center justify-center gap-2 border border-slate-700 cursor-pointer"
+                      style={{ color: '#ffffff' }}
                     >
                       <Upload className="w-4 h-4 text-cyan-400" />
                       Galería
@@ -1106,7 +1176,8 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                     <button
                       type="button"
                       onClick={() => startCamera('environment')}
-                      className="flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-pink-600 to-purple-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
+                      className="flex-1 py-3 px-4 rounded-2xl bg-gradient-to-r from-pink-600 to-purple-600 text-xs font-black flex items-center justify-center gap-2 shadow-lg cursor-pointer"
+                      style={{ color: '#ffffff' }}
                     >
                       <Video className="w-4 h-4" />
                       Grabar
@@ -1114,41 +1185,100 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                   </div>
                 </div>
               ) : (
-                <>
-                  {/* Reproductor con filtros y overlays en vivo */}
-                  <div className="relative rounded-2xl overflow-hidden bg-black border border-slate-800 flex items-center justify-center max-h-[320px]">
-                    <video
-                      ref={videoPreviewRef}
-                      src={videoPreviewUrl}
-                      style={{ filter: selectedFilter.css }}
-                      onLoadedMetadata={(e) => {
-                        const dur = Math.floor(e.currentTarget.duration || 15);
-                        setVideoDuration(dur);
-                        setTrimStart(0);
-                        setTrimEnd(Math.min(dur, 45));
-                      }}
-                      onTimeUpdate={handleVideoTimeUpdate}
-                      controls
-                      playsInline
-                      loop
-                      className="max-h-[320px] w-full object-contain"
-                    />
+                <div
+                  className="relative flex-1 w-full bg-black flex items-center justify-center overflow-hidden select-none"
+                  onTouchStart={(e) => handleSwipeStart(e.touches[0].clientX)}
+                  onTouchEnd={(e) => handleSwipeEnd(e.changedTouches[0].clientX)}
+                  onMouseDown={(e) => handleSwipeStart(e.clientX)}
+                  onMouseUp={(e) => handleSwipeEnd(e.clientX)}
+                >
+                  <video
+                    ref={videoPreviewRef}
+                    src={videoPreviewUrl}
+                    style={{ filter: selectedFilter.css }}
+                    onLoadedMetadata={(e) => {
+                      const dur = Math.floor(e.currentTarget.duration || 15);
+                      setVideoDuration(dur);
+                      setTrimStart(0);
+                      setTrimEnd(Math.min(dur, 45));
+                    }}
+                    onTimeUpdate={handleVideoTimeUpdate}
+                    autoPlay
+                    playsInline
+                    loop
+                    controls
+                    className="max-h-full w-full object-contain"
+                  />
 
-                    {/* Imagen superpuesta sobre el video */}
-                    {videoOverlayImagePreview && (
-                      <div className="absolute top-3 left-3 w-20 h-20 rounded-xl overflow-hidden border-2 border-white shadow-xl pointer-events-none">
-                        <img src={videoOverlayImagePreview} alt="Overlay" className="w-full h-full object-cover" />
-                      </div>
-                    )}
+                  {filterBadgeText && (
+                    <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 px-4 py-1.5 rounded-full bg-black/75 backdrop-blur-md border border-white/20 text-xs font-black pointer-events-none" style={{ color: '#ffffff' }}>
+                      ✨ {filterBadgeText}
+                    </div>
+                  )}
 
-                    {/* Texto superpuesto sobre el video */}
-                    {videoOverlayText.trim() && (
-                      <div className="absolute bottom-12 inset-x-4 text-center pointer-events-none">
-                        <span className="inline-block px-3 py-1 rounded-xl bg-black/65 text-white font-bold text-xs backdrop-blur-sm">
-                          {videoOverlayText}
-                        </span>
+                  {!filterBadgeText && (
+                    <div className="absolute top-3 left-3 z-20 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/15 text-[10px] font-bold pointer-events-none" style={{ color: '#e2e8f0' }}>
+                      ↔ Desliza para filtros • {selectedFilter.label}
+                    </div>
+                  )}
+
+                  {videoOverlayImagePreview && (
+                    <div className="absolute top-12 left-3 w-20 h-20 rounded-xl overflow-hidden border-2 border-white shadow-xl pointer-events-none z-10">
+                      <img src={videoOverlayImagePreview} alt="Overlay" className="w-full h-full object-cover" />
+                    </div>
+                  )}
+
+                  {videoOverlayText.trim() && (
+                    <div className="absolute bottom-16 inset-x-12 text-center pointer-events-none z-10">
+                      <span className="inline-block px-3.5 py-1.5 rounded-xl bg-black/65 font-bold text-xs backdrop-blur-sm border border-white/15" style={{ color: '#ffffff' }}>
+                        {videoOverlayText}
+                      </span>
+                    </div>
+                  )}
+
+                  {selectedMusicTrack && (
+                    <div className="absolute bottom-3 left-3 z-20 max-w-[65%] px-3 py-1 rounded-full bg-black/70 backdrop-blur-md border border-pink-400/40 text-[11px] font-bold flex items-center gap-1.5 truncate" style={{ color: '#fbcfe8' }}>
+                      <Music className="w-3.5 h-3.5 text-pink-400 shrink-0 animate-pulse" />
+                      <span className="truncate">{selectedMusicTrack}</span>
+                    </div>
+                  )}
+
+                  {/* BARRA LATERAL DERECHA FLOTANTE PARA VIDEO */}
+                  <div className="absolute right-2.5 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-2.5">
+                    {[
+                      { id: 'trim' as ActiveToolDrawer, label: 'Cortar', icon: <Scissors className="w-4 h-4" /> },
+                      { id: 'filters' as ActiveToolDrawer, label: 'Filtros', icon: <SlidersHorizontal className="w-4 h-4" /> },
+                      { id: 'text' as ActiveToolDrawer, label: 'Texto', icon: <Type className="w-4 h-4" /> },
+                      { id: 'music' as ActiveToolDrawer, label: 'Música', icon: <Music className="w-4 h-4" /> }
+                    ].map(tool => (
+                      <button
+                        key={tool.id}
+                        type="button"
+                        onClick={() => setActiveTool(prev => (prev === tool.id ? 'none' : tool.id))}
+                        className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-90 transition-transform"
+                      >
+                        <div
+                          className={`p-2.5 rounded-full backdrop-blur-md border shadow-lg ${
+                            activeTool === tool.id ? 'bg-purple-600 border-purple-300' : 'bg-black/60 border-white/20'
+                          }`}
+                          style={{ color: '#ffffff' }}
+                        >
+                          {tool.icon}
+                        </div>
+                        <span className="text-[9px] font-bold drop-shadow" style={{ color: '#ffffff' }}>{tool.label}</span>
+                      </button>
+                    ))}
+
+                    <button
+                      type="button"
+                      onClick={() => videoOverlayImgInputRef.current?.click()}
+                      className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-90 transition-transform"
+                    >
+                      <div className="p-2.5 rounded-full bg-black/60 border border-white/20 backdrop-blur-md shadow-lg" style={{ color: '#ffffff' }}>
+                        <ImageIcon className="w-4 h-4" />
                       </div>
-                    )}
+                      <span className="text-[9px] font-bold drop-shadow" style={{ color: '#ffffff' }}>Imagen</span>
+                    </button>
 
                     <button
                       type="button"
@@ -1157,252 +1287,44 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                         setVideoPreviewUrl(null);
                         setVideoOverlayImageFile(null);
                         setVideoOverlayImagePreview(null);
+                        setActiveTool('none');
                       }}
-                      className="absolute top-2.5 right-2.5 p-1.5 rounded-full bg-black/70 text-white hover:bg-rose-600 cursor-pointer"
+                      className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-90 transition-transform"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <div className="p-2.5 rounded-full bg-rose-950/80 border border-rose-500/40 backdrop-blur-md shadow-lg" style={{ color: '#fda4af' }}>
+                        <Trash2 className="w-4 h-4" />
+                      </div>
+                      <span className="text-[9px] font-bold drop-shadow" style={{ color: '#fda4af' }}>Quitar</span>
                     </button>
                   </div>
-
-                  {/* Recorte de Video (Trim Inicio / Fin) */}
-                  {videoDuration > 1 && (
-                    <div className="p-3 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
-                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-300">
-                        <span className="flex items-center gap-1.5">
-                          <Scissors className="w-3.5 h-3.5 text-pink-400" />
-                          Recortar Video
-                        </span>
-                        <span className="font-mono text-pink-300">
-                          {trimStart}s → {trimEnd}s ({Math.max(1, trimEnd - trimStart)}s)
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="text-[10px] text-slate-400">Inicio ({trimStart}s)</label>
-                          <input
-                            type="range"
-                            min={0}
-                            max={Math.max(0, trimEnd - 1)}
-                            value={trimStart}
-                            onChange={(e) => {
-                              const val = Number(e.target.value);
-                              setTrimStart(val);
-                              if (videoPreviewRef.current) videoPreviewRef.current.currentTime = val;
-                            }}
-                            className="w-full accent-pink-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[10px] text-slate-400">Fin ({trimEnd}s)</label>
-                          <input
-                            type="range"
-                            min={Math.min(videoDuration, trimStart + 1)}
-                            max={videoDuration}
-                            value={trimEnd}
-                            onChange={(e) => setTrimEnd(Number(e.target.value))}
-                            className="w-full accent-purple-500"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Filtros de Video */}
-                  <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
-                    {IMAGE_FILTERS.map((f) => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => setSelectedFilter(f)}
-                        className={`px-3 py-1.5 rounded-xl text-[11px] font-bold shrink-0 border cursor-pointer ${
-                          selectedFilter.id === f.id
-                            ? 'bg-purple-600 text-white border-purple-400'
-                            : 'bg-slate-900 text-slate-300 border-slate-800'
-                        }`}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Superponer Imagen y Música */}
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => videoOverlayImgInputRef.current?.click()}
-                      className="flex-1 py-2 px-3 rounded-xl bg-slate-900 border border-slate-800 text-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 hover:border-pink-500/50 cursor-pointer"
-                    >
-                      <ImageIcon className="w-3.5 h-3.5 text-cyan-400" />
-                      {videoOverlayImagePreview ? 'Cambiar imagen' : 'Imagen encima'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowMusicPanel(prev => !prev)}
-                      className="flex-1 py-2 px-3 rounded-xl bg-slate-900 border border-slate-800 text-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 hover:border-pink-500/50 cursor-pointer"
-                    >
-                      <Music className="w-3.5 h-3.5 text-pink-400" />
-                      {selectedMusicTrack ? selectedMusicTrack.slice(0, 14) : 'Agregar música'}
-                    </button>
-                  </div>
-
-                  <input
-                    type="text"
-                    value={videoOverlayText}
-                    onChange={(e) => setVideoOverlayText(e.target.value)}
-                    placeholder="Texto flotante sobre el video (opcional)..."
-                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-purple-500"
-                  />
-                </>
-              )}
-            </div>
-          )}
-
-          {/* ==================== PANEL DE MÚSICA (Previews 30s + Local) ==================== */}
-          {showMusicPanel && (mode === 'image' || mode === 'video') && (
-            <div className="p-3 rounded-2xl bg-slate-900 border border-pink-500/30 space-y-2.5 animate-in fade-in duration-150">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-pink-300 flex items-center gap-1.5">
-                  <Music className="w-3.5 h-3.5" />
-                  Música (Previews 30s o desde tu móvil)
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowMusicPanel(false)}
-                  className="text-slate-400 hover:text-white cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="flex gap-1.5">
-                <input
-                  type="text"
-                  value={musicQuery}
-                  onChange={(e) => setMusicQuery(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleSearchMusic()}
-                  placeholder="Buscar canción o artista (ej. Lady Gaga)..."
-                  className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-pink-500"
-                />
-                <button
-                  type="button"
-                  onClick={handleSearchMusic}
-                  disabled={isSearchingMusic}
-                  className="px-3 py-2 rounded-xl bg-pink-600 text-white text-xs font-bold cursor-pointer"
-                >
-                  {isSearchingMusic ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
-                </button>
-              </div>
-
-              <input
-                ref={localMusicInputRef}
-                type="file"
-                accept="audio/*"
-                className="hidden"
-                onChange={handleSelectLocalMusic}
-              />
-              <button
-                type="button"
-                onClick={() => localMusicInputRef.current?.click()}
-                className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Upload className="w-3.5 h-3.5 text-cyan-400" />
-                Subir canción / audio desde mi teléfono
-              </button>
-
-              {musicResults.length > 0 && (
-                <div className="max-h-40 overflow-y-auto space-y-1.5 custom-scrollbar">
-                  {musicResults.map((track) => {
-                    const isPlaying = playingPreviewUrl === track.previewUrl;
-                    return (
-                      <div
-                        key={track.trackId}
-                        className="flex items-center gap-2 p-1.5 rounded-xl bg-slate-950 border border-slate-800"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => handleTogglePreviewSong(track.previewUrl)}
-                          className="p-2 rounded-lg bg-pink-600/20 text-pink-400 shrink-0 cursor-pointer"
-                        >
-                          {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                        </button>
-                        <div className="min-w-0 flex-1 text-left">
-                          <p className="text-[11px] font-bold text-white truncate">{track.trackName}</p>
-                          <p className="text-[10px] text-slate-400 truncate">{track.artistName}</p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedMusicTrack(`${track.trackName} - ${track.artistName}`);
-                            setSelectedMusicUrl(track.previewUrl);
-                            setLocalMusicFile(null);
-                            setShowMusicPanel(false);
-                            if (musicAudioRef.current) musicAudioRef.current.pause();
-                            setPlayingPreviewUrl(null);
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-pink-600 text-white text-[10px] font-bold shrink-0 cursor-pointer"
-                        >
-                          Usar
-                        </button>
-                      </div>
-                    );
-                  })}
                 </div>
-              )}
+              )
+            )}
 
-              {selectedMusicTrack && (
-                <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-pink-950/50 border border-pink-500/30 text-[11px] text-pink-200">
-                  <span className="truncate">🎵 {selectedMusicTrack}</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedMusicTrack('');
-                      setSelectedMusicUrl('');
-                      setLocalMusicFile(null);
-                    }}
-                    className="text-rose-400 font-bold ml-2 cursor-pointer"
-                  >
-                    Quitar
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* ==================== 3. MODO AUDIO + DISTORSIÓN DE VOZ ==================== */}
-          {mode === 'audio' && (
-            <div className="space-y-3">
-              {/* Tarjeta visual del audio */}
-              <div
-                className="rounded-2xl p-6 flex flex-col items-center justify-center gap-4 border border-white/15 shadow-xl min-h-[220px]"
-                style={{ background: audioBg }}
-              >
+            {/* 3. EDITOR DE AUDIO + DISTORSIÓN DE VOZ */}
+            {mode === 'audio' && (
+              <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-slate-950">
                 <div
-                  className={`w-20 h-20 rounded-full flex items-center justify-center border-2 border-white/40 backdrop-blur-md shadow-2xl ${
-                    isRecordingAudio ? 'bg-rose-600 animate-pulse scale-110' : 'bg-black/30'
-                  }`}
+                  className="rounded-3xl p-6 flex flex-col items-center justify-center gap-4 border border-white/15 shadow-xl min-h-[220px]"
+                  style={{ background: audioBg }}
                 >
-                  <Mic className="w-9 h-9 text-white" />
-                </div>
-
-                <div className="text-center">
-                  <p className="text-lg font-black text-white font-mono">
-                    00:{String(audioRecordSeconds).padStart(2, '0')}
-                  </p>
-                  <p className="text-xs text-white/80">
-                    {isRecordingAudio
-                      ? 'Grabando tu voz... toca detener al terminar'
-                      : rawAudioBlob
-                      ? 'Audio grabado • Elige una distorsión abajo'
-                      : 'Toca grabar para crear tu nota de voz'}
-                  </p>
-                </div>
-
-                <div className="flex gap-2.5">
+                  <div className={`w-20 h-20 rounded-full flex items-center justify-center border-2 border-white/40 backdrop-blur-md ${isRecordingAudio ? 'bg-rose-600 animate-pulse scale-110' : 'bg-black/30'}`}>
+                    <Mic className="w-9 h-9" style={{ color: '#ffffff' }} />
+                  </div>
+                  <div className="text-center">
+                    <p className="text-xl font-black font-mono" style={{ color: '#ffffff' }}>
+                      00:{String(audioRecordSeconds).padStart(2, '0')}
+                    </p>
+                    <p className="text-xs" style={{ color: '#f1f5f9' }}>
+                      {isRecordingAudio ? 'Grabando... toca detener al terminar' : rawAudioBlob ? 'Elige un efecto de voz abajo y dale a Siguiente' : 'Toca grabar para crear tu audio'}
+                    </p>
+                  </div>
                   {!isRecordingAudio ? (
                     <button
                       type="button"
                       onClick={handleStartAudioRecording}
-                      className="px-5 py-2.5 rounded-full bg-white text-slate-950 font-black text-xs shadow-lg active:scale-95 transition-transform flex items-center gap-1.5 cursor-pointer"
+                      className="px-5 py-2.5 rounded-full bg-white font-black text-xs shadow-lg active:scale-95 flex items-center gap-1.5 cursor-pointer"
+                      style={{ color: '#0f172a' }}
                     >
                       <Mic className="w-4 h-4 text-rose-600" />
                       {rawAudioBlob ? 'Grabar de nuevo' : 'Grabar Audio'}
@@ -1411,298 +1333,525 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                     <button
                       type="button"
                       onClick={handleStopAudioRecording}
-                      className="px-5 py-2.5 rounded-full bg-rose-600 text-white font-black text-xs shadow-lg active:scale-95 transition-transform flex items-center gap-1.5 cursor-pointer"
+                      className="px-5 py-2.5 rounded-full bg-rose-600 font-black text-xs shadow-lg active:scale-95 flex items-center gap-1.5 cursor-pointer"
+                      style={{ color: '#ffffff' }}
                     >
                       <Square className="w-4 h-4 fill-white" />
                       Detener
                     </button>
                   )}
                 </div>
-              </div>
 
-              {/* Selector de Distorsión de Voz */}
-              {rawAudioBlob && (
-                <div className="p-3 rounded-2xl bg-slate-900 border border-slate-800 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                      <Wand2 className="w-4 h-4 text-pink-400" />
-                      Distorsión de Voz
-                    </span>
-                    {isProcessingVoice && (
-                      <span className="text-[10px] text-cyan-400 flex items-center gap-1">
-                        <Loader2 className="w-3 h-3 animate-spin" /> Procesando...
+                {rawAudioBlob && (
+                  <div className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold flex items-center gap-1.5" style={{ color: '#ffffff' }}>
+                        <Wand2 className="w-4 h-4 text-pink-400" /> Distorsión de Voz
                       </span>
+                      {isProcessingVoice && (
+                        <span className="text-[10px] text-cyan-400 flex items-center gap-1">
+                          <Loader2 className="w-3 h-3 animate-spin" /> Procesando...
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {VOICE_EFFECT_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => handleSelectVoiceEffect(opt.id)}
+                          className={`p-2 rounded-xl border text-center cursor-pointer ${
+                            selectedVoiceEffect === opt.id ? 'bg-pink-600 border-pink-400' : 'bg-slate-950 border-slate-800'
+                          }`}
+                          style={{ color: '#ffffff' }}
+                        >
+                          <div className="text-base">{opt.emoji}</div>
+                          <div className="text-[10px] font-bold mt-0.5 truncate">{opt.label}</div>
+                        </button>
+                      ))}
+                    </div>
+                    {processedAudioUrl && <audio key={processedAudioUrl} src={processedAudioUrl} controls className="w-full h-9 mt-1" />}
+                  </div>
+                )}
+
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider mb-1.5" style={{ color: '#94a3b8' }}>Fondo de burbuja</p>
+                  <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                    {BG_PRESETS.slice(0, 9).map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => setAudioBg(preset.bg)}
+                        className={`w-8 h-8 rounded-full shrink-0 border-2 cursor-pointer ${audioBg === preset.bg ? 'border-white scale-110' : 'border-transparent'}`}
+                        style={{ background: preset.bg }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 4. EDITOR DE TEXTO */}
+            {mode === 'text' && (
+              <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-950">
+                <div
+                  className="aspect-[4/5] max-h-[340px] w-full rounded-3xl p-6 flex items-center justify-center text-center border border-white/15 shadow-xl"
+                  style={{ background: textBg }}
+                >
+                  <textarea
+                    value={textBody}
+                    onChange={(e) => setTextBody(e.target.value)}
+                    placeholder="Escribe tu mensaje aquí..."
+                    maxLength={320}
+                    rows={5}
+                    className={`w-full text-center text-xl resize-none focus:outline-none ${textFont}`}
+                    style={{ backgroundColor: 'transparent', color: textColor, border: 'none' }}
+                  />
+                </div>
+
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider mb-1.5" style={{ color: '#94a3b8' }}>Color / Bandera de Fondo</p>
+                  <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                    {BG_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => setTextBg(preset.bg)}
+                        className={`w-8 h-8 rounded-full shrink-0 border-2 cursor-pointer ${textBg === preset.bg ? 'border-white scale-110' : 'border-slate-700'}`}
+                        style={{ background: preset.bg }}
+                        title={preset.label}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: '#94a3b8' }}>Color de Letra</p>
+                    <div className="flex gap-1.5">
+                      {TEXT_COLORS.map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => setTextColor(c)}
+                          className={`w-6 h-6 rounded-full border-2 cursor-pointer ${textColor === c ? 'border-pink-400 scale-110' : 'border-slate-700'}`}
+                          style={{ backgroundColor: c }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+                  {FONT_PRESETS.map((fp) => (
+                    <button
+                      key={fp.id}
+                      type="button"
+                      onClick={() => setTextFont(fp.id)}
+                      className={`px-3 py-1.5 rounded-xl text-xs border cursor-pointer shrink-0 ${textFont === fp.id ? 'bg-pink-600 border-pink-400 font-bold' : 'bg-slate-900 border-slate-800'}`}
+                      style={{ color: '#ffffff' }}
+                    >
+                      {fp.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* 5. EDITOR DE ENCUESTA */}
+            {mode === 'poll' && target === 'community' && (
+              <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-950">
+                <div className="rounded-3xl p-5 border border-white/15 space-y-3" style={{ background: pollBg }}>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/40 text-[10px] font-bold" style={{ color: '#ffffff' }}>
+                    <BarChart2 className="w-3 h-3 text-pink-300" /> Encuesta de Comunidad
+                  </span>
+                  <input
+                    type="text"
+                    value={pollQuestion}
+                    onChange={(e) => setPollQuestion(e.target.value)}
+                    placeholder="¿Cuál es tu pregunta?"
+                    className="w-full px-3.5 py-2.5 rounded-xl text-sm font-bold focus:outline-none"
+                    style={{ backgroundColor: 'rgba(15,23,42,0.75)', color: '#ffffff', border: '1px solid rgba(255,255,255,0.25)' }}
+                  />
+                  <div className="space-y-2">
+                    {pollOptions.map((opt, idx) => (
+                      <div key={idx} className="flex gap-1.5">
+                        <input
+                          type="text"
+                          value={opt}
+                          onChange={(e) => {
+                            const next = [...pollOptions];
+                            next[idx] = e.target.value;
+                            setPollOptions(next);
+                          }}
+                          placeholder={`Opción ${idx + 1}`}
+                          className="flex-1 px-3 py-2 rounded-xl text-xs focus:outline-none"
+                          style={{ backgroundColor: 'rgba(15,23,42,0.65)', color: '#ffffff', border: '1px solid rgba(255,255,255,0.2)' }}
+                        />
+                        {pollOptions.length > 2 && (
+                          <button
+                            type="button"
+                            onClick={() => setPollOptions(prev => prev.filter((_, i) => i !== idx))}
+                            className="p-2 rounded-xl bg-black/40 text-rose-300 cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                    {pollOptions.length < 4 && (
+                      <button
+                        type="button"
+                        onClick={() => setPollOptions(prev => [...prev, ''])}
+                        className="w-full py-2 rounded-xl bg-black/30 border border-dashed border-white/35 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                        style={{ color: '#ffffff' }}
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Añadir opción
+                      </button>
                     )}
                   </div>
+                </div>
+                <div className="flex gap-2 overflow-x-auto no-scrollbar">
+                  {BG_PRESETS.slice(0, 8).map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => setPollBg(preset.bg)}
+                      className={`w-7 h-7 rounded-full shrink-0 border-2 cursor-pointer ${pollBg === preset.bg ? 'border-white scale-110' : 'border-transparent'}`}
+                      style={{ background: preset.bg }}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
 
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {VOICE_EFFECT_OPTIONS.map((opt) => (
+            {/* ==================== PANEL INFERIOR DESPLEGABLE DE HERRAMIENTAS ==================== */}
+            {activeTool !== 'none' && (mode === 'image' || mode === 'video') && (
+              <div
+                className="p-3.5 border-t border-slate-800 space-y-2.5 shrink-0 z-30 animate-in slide-in-from-bottom-4 duration-150"
+                style={{ backgroundColor: '#0f172a' }}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black uppercase tracking-wider" style={{ color: '#f472b6' }}>
+                    {activeTool === 'filters' && 'Filtros (o desliza ↔ sobre la pantalla)'}
+                    {activeTool === 'text' && 'Texto sobre el contenido'}
+                    {activeTool === 'stickers' && 'Stickers LGBTIQA+'}
+                    {activeTool === 'music' && 'Música (Previews 30s o desde tu móvil)'}
+                    {activeTool === 'trim' && `Recortar Video (${trimStart}s → ${trimEnd}s)`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTool('none')}
+                    className="px-2.5 py-1 rounded-full bg-slate-800 text-[11px] font-bold cursor-pointer"
+                    style={{ color: '#ffffff' }}
+                  >
+                    Listo
+                  </button>
+                </div>
+
+                {activeTool === 'filters' && (
+                  <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                    {IMAGE_FILTERS.map((f, idx) => (
                       <button
-                        key={opt.id}
+                        key={f.id}
                         type="button"
-                        onClick={() => handleSelectVoiceEffect(opt.id)}
-                        className={`p-2 rounded-xl border text-center transition-all cursor-pointer ${
-                          selectedVoiceEffect === opt.id
-                            ? 'bg-pink-600 text-white border-pink-400 shadow'
-                            : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600'
+                        onClick={() => setFilterIndex(idx)}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 border cursor-pointer ${
+                          filterIndex === idx ? 'bg-pink-600 border-pink-400' : 'bg-slate-950 border-slate-800'
                         }`}
+                        style={{ color: '#ffffff' }}
                       >
-                        <div className="text-base">{opt.emoji}</div>
-                        <div className="text-[10px] font-bold mt-0.5 truncate">{opt.label}</div>
+                        {f.label}
                       </button>
                     ))}
                   </div>
+                )}
 
-                  {processedAudioUrl && (
-                    <audio
-                      key={processedAudioUrl}
-                      src={processedAudioUrl}
-                      controls
-                      className="w-full h-9 mt-1"
+                {activeTool === 'text' && (
+                  <div className="space-y-2">
+                    <input
+                      type="text"
+                      value={mode === 'image' ? photoOverlayText : videoOverlayText}
+                      onChange={(e) => (mode === 'image' ? setPhotoOverlayText(e.target.value) : setVideoOverlayText(e.target.value))}
+                      placeholder={mode === 'image' ? 'Escribe texto (toca la foto para moverlo)...' : 'Texto flotante sobre el video...'}
+                      className="w-full px-3.5 py-2.5 rounded-xl text-xs focus:outline-none"
+                      style={{ backgroundColor: '#020617', color: '#ffffff', border: '1px solid #334155' }}
                     />
-                  )}
-                </div>
-              )}
-
-              {/* Fondo de la tarjeta de audio */}
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Fondo de burbuja</p>
-                <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-                  {BG_PRESETS.slice(0, 9).map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => setAudioBg(preset.bg)}
-                      className={`w-8 h-8 rounded-full shrink-0 border-2 cursor-pointer ${
-                        audioBg === preset.bg ? 'border-white scale-110' : 'border-transparent'
-                      }`}
-                      style={{ background: preset.bg }}
-                      title={preset.label}
-                    />
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ==================== 4. MODO TEXTO ==================== */}
-          {mode === 'text' && (
-            <div className="space-y-3">
-              {/* Vista previa en vivo */}
-              <div
-                className="aspect-[4/5] max-h-[310px] w-full rounded-2xl p-6 flex items-center justify-center text-center border border-white/15 shadow-xl transition-all"
-                style={{ background: textBg }}
-              >
-                <textarea
-                  value={textBody}
-                  onChange={(e) => setTextBody(e.target.value)}
-                  placeholder="Escribe algo increíble para tu Burbuja..."
-                  maxLength={320}
-                  rows={5}
-                  className={`w-full bg-transparent text-center text-xl resize-none focus:outline-none placeholder-white/60 ${textFont}`}
-                  style={{ color: textColor }}
-                />
-              </div>
-
-              {/* Color de Fondo */}
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-                  Color / Bandera de Fondo
-                </p>
-                <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-                  {BG_PRESETS.map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => setTextBg(preset.bg)}
-                      className={`w-8 h-8 rounded-full shrink-0 border-2 cursor-pointer ${
-                        textBg === preset.bg ? 'border-white scale-110 shadow-lg' : 'border-slate-700'
-                      }`}
-                      style={{ background: preset.bg }}
-                      title={preset.label}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              {/* Color de Letra + Tipografía */}
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Letra</p>
-                  <div className="flex gap-1.5">
-                    {TEXT_COLORS.map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        onClick={() => setTextColor(c)}
-                        className={`w-6 h-6 rounded-full border-2 cursor-pointer ${
-                          textColor === c ? 'border-pink-400 scale-110' : 'border-slate-700'
-                        }`}
-                        style={{ backgroundColor: c }}
-                      />
-                    ))}
+                    {mode === 'image' && (
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-bold" style={{ color: '#94a3b8' }}>Color:</span>
+                        {TEXT_COLORS.map((c) => (
+                          <button
+                            key={c}
+                            type="button"
+                            onClick={() => setPhotoTextColor(c)}
+                            className={`w-5 h-5 rounded-full border-2 cursor-pointer ${photoTextColor === c ? 'border-pink-400 scale-125' : 'border-slate-600'}`}
+                            style={{ backgroundColor: c }}
+                          />
+                        ))}
+                      </div>
+                    )}
                   </div>
-                </div>
-              </div>
+                )}
 
-              <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
-                {FONT_PRESETS.map((fp) => (
-                  <button
-                    key={fp.id}
-                    type="button"
-                    onClick={() => setTextFont(fp.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs border cursor-pointer shrink-0 ${
-                      textFont === fp.id
-                        ? 'bg-pink-600 text-white border-pink-400 font-bold'
-                        : 'bg-slate-900 text-slate-300 border-slate-800'
-                    }`}
-                  >
-                    {fp.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+                {activeTool === 'stickers' && mode === 'image' && (
+                  <div className="space-y-2">
+                    <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                      {PRIDE_STICKERS.map((em) => (
+                        <button
+                          key={em}
+                          type="button"
+                          onClick={() =>
+                            setStickers(prev => [
+                              ...prev,
+                              { id: `st-${Date.now()}-${Math.random()}`, emoji: em, x: 0.25 + Math.random() * 0.5, y: 0.25 + Math.random() * 0.45 }
+                            ])
+                          }
+                          className="w-10 h-10 rounded-xl bg-slate-950 border border-slate-700 flex items-center justify-center text-xl shrink-0 active:scale-90 cursor-pointer"
+                        >
+                          {em}
+                        </button>
+                      ))}
+                    </div>
+                    {stickers.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setStickers([])}
+                        className="text-[11px] font-bold text-rose-400 cursor-pointer"
+                      >
+                        Quitar todos los stickers
+                      </button>
+                    )}
+                  </div>
+                )}
 
-          {/* ==================== 5. MODO ENCUESTA (SOLO COMUNIDADES) ==================== */}
-          {mode === 'poll' && target === 'community' && (
-            <div className="space-y-3">
-              <div className="rounded-2xl p-5 border border-white/15 space-y-3" style={{ background: pollBg }}>
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/40 text-white text-[10px] font-bold">
-                  <BarChart2 className="w-3 h-3 text-pink-300" /> Encuesta de Comunidad
-                </span>
-                <input
-                  type="text"
-                  value={pollQuestion}
-                  onChange={(e) => setPollQuestion(e.target.value)}
-                  placeholder="¿Cuál es tu pregunta para la comunidad?"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/20 text-white text-sm font-bold placeholder-white/60 focus:outline-none"
-                />
-                <div className="space-y-2">
-                  {pollOptions.map((opt, idx) => (
-                    <div key={idx} className="flex gap-1.5">
+                {activeTool === 'trim' && mode === 'video' && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[10px] font-bold" style={{ color: '#cbd5e1' }}>Inicio ({trimStart}s)</label>
+                      <input
+                        type="range"
+                        min={0}
+                        max={Math.max(0, trimEnd - 1)}
+                        value={trimStart}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          setTrimStart(val);
+                          if (videoPreviewRef.current) videoPreviewRef.current.currentTime = val;
+                        }}
+                        className="w-full accent-pink-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold" style={{ color: '#cbd5e1' }}>Fin ({trimEnd}s)</label>
+                      <input
+                        type="range"
+                        min={Math.min(videoDuration, trimStart + 1)}
+                        max={Math.max(1, videoDuration)}
+                        value={trimEnd}
+                        onChange={(e) => setTrimEnd(Number(e.target.value))}
+                        className="w-full accent-purple-500"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {activeTool === 'music' && (
+                  <div className="space-y-2">
+                    <div className="flex gap-1.5">
                       <input
                         type="text"
-                        value={opt}
-                        onChange={(e) => {
-                          const next = [...pollOptions];
-                          next[idx] = e.target.value;
-                          setPollOptions(next);
-                        }}
-                        placeholder={`Opción ${idx + 1}`}
-                        className="flex-1 px-3 py-2 rounded-xl bg-white/15 border border-white/20 text-white text-xs placeholder-white/60 focus:outline-none"
+                        value={musicQuery}
+                        onChange={(e) => setMusicQuery(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && handleSearchMusic()}
+                        placeholder="Buscar canción o artista..."
+                        className="flex-1 px-3 py-2 rounded-xl text-xs focus:outline-none"
+                        style={{ backgroundColor: '#020617', color: '#ffffff', border: '1px solid #334155' }}
                       />
-                      {pollOptions.length > 2 && (
-                        <button
-                          type="button"
-                          onClick={() => setPollOptions(prev => prev.filter((_, i) => i !== idx))}
-                          className="p-2 rounded-xl bg-black/40 text-rose-300 cursor-pointer"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={handleSearchMusic}
+                        disabled={isSearchingMusic}
+                        className="px-3.5 py-2 rounded-xl bg-pink-600 text-xs font-bold cursor-pointer"
+                        style={{ color: '#ffffff' }}
+                      >
+                        {isSearchingMusic ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+                      </button>
                     </div>
-                  ))}
-                  {pollOptions.length < 4 && (
                     <button
                       type="button"
-                      onClick={() => setPollOptions(prev => [...prev, ''])}
-                      className="w-full py-2 rounded-xl bg-black/30 border border-dashed border-white/30 text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                      onClick={() => localMusicInputRef.current?.click()}
+                      className="w-full py-2 rounded-xl bg-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      style={{ color: '#ffffff' }}
                     >
-                      <Plus className="w-3.5 h-3.5" /> Añadir opción
+                      <Upload className="w-3.5 h-3.5 text-cyan-400" />
+                      Subir audio/canción desde mi móvil
                     </button>
-                  )}
-                </div>
+                    {musicResults.length > 0 && (
+                      <div className="max-h-32 overflow-y-auto space-y-1.5">
+                        {musicResults.map((track) => (
+                          <div key={track.trackId} className="flex items-center gap-2 p-1.5 rounded-xl bg-slate-950 border border-slate-800">
+                            <button
+                              type="button"
+                              onClick={() => handleTogglePreviewSong(track.previewUrl)}
+                              className="p-1.5 rounded-lg bg-pink-600/25 text-pink-300 shrink-0 cursor-pointer"
+                            >
+                              {playingPreviewUrl === track.previewUrl ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                            </button>
+                            <div className="min-w-0 flex-1 text-left">
+                              <p className="text-[11px] font-bold truncate" style={{ color: '#ffffff' }}>{track.trackName}</p>
+                              <p className="text-[10px] truncate" style={{ color: '#94a3b8' }}>{track.artistName}</p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedMusicTrack(`${track.trackName} - ${track.artistName}`);
+                                setSelectedMusicUrl(track.previewUrl);
+                                setLocalMusicFile(null);
+                                setActiveTool('none');
+                                if (musicAudioRef.current) musicAudioRef.current.pause();
+                                setPlayingPreviewUrl(null);
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-pink-600 text-[10px] font-bold shrink-0 cursor-pointer"
+                              style={{ color: '#ffffff' }}
+                            >
+                              Usar
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ==================== PASO 2: DETALLES (TÍTULO, DESCRIPCIÓN Y PUBLICAR) ==================== */}
+        {step === 'details' && (
+          <div className="flex-1 overflow-y-auto p-4 space-y-4" style={{ backgroundColor: '#020617' }}>
+            {/* Resumen con Miniatura + Título */}
+            <div className="flex gap-3 items-start p-3 rounded-2xl bg-slate-900 border border-slate-800">
+              <div className="w-20 h-24 rounded-xl overflow-hidden bg-black border border-slate-700 shrink-0 flex items-center justify-center">
+                {mode === 'image' && bakedPreviewDataUrl ? (
+                  <img src={bakedPreviewDataUrl} alt="Preview" className="w-full h-full object-cover" />
+                ) : mode === 'video' && videoPreviewUrl ? (
+                  <video src={videoPreviewUrl} style={{ filter: selectedFilter.css }} muted className="w-full h-full object-cover" />
+                ) : mode === 'audio' ? (
+                  <div className="w-full h-full flex items-center justify-center" style={{ background: audioBg }}>
+                    <Mic className="w-7 h-7" style={{ color: '#ffffff' }} />
+                  </div>
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center p-1 text-center" style={{ background: mode === 'poll' ? pollBg : textBg }}>
+                    <Sparkles className="w-6 h-6" style={{ color: '#ffffff' }} />
+                  </div>
+                )}
               </div>
 
-              <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-                {BG_PRESETS.slice(0, 8).map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => setPollBg(preset.bg)}
-                    className={`w-7 h-7 rounded-full shrink-0 border-2 cursor-pointer ${
-                      pollBg === preset.bg ? 'border-white scale-110' : 'border-transparent'
-                    }`}
-                    style={{ background: preset.bg }}
-                  />
-                ))}
+              <div className="flex-1 space-y-2 min-w-0">
+                <label className="text-[10px] font-bold uppercase tracking-wider block" style={{ color: '#94a3b8' }}>
+                  Título (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={postTitle}
+                  onChange={(e) => setPostTitle(e.target.value)}
+                  placeholder="Ej: Mi tarde en la Burbuja..."
+                  className="w-full px-3 py-2 rounded-xl text-xs font-bold focus:outline-none"
+                  style={{ backgroundColor: '#020617', color: '#ffffff', border: '1px solid #334155' }}
+                />
               </div>
             </div>
-          )}
 
-          {/* ==================== OPCIONES COMUNES ==================== */}
-          {mode !== 'text' && mode !== 'poll' && (
-            <div>
-              <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                Descripción / Pie de publicación
+            {/* Descripción / Caption */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold block" style={{ color: '#e2e8f0' }}>
+                Descripción y #hashtags
               </label>
-              <input
-                type="text"
+              <textarea
                 value={caption}
                 onChange={(e) => setCaption(e.target.value)}
-                placeholder="Agrega un mensaje o #hashtag..."
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-pink-500"
+                placeholder="Cuenta algo sobre esta publicación, agrega #hashtags..."
+                rows={4}
+                className="w-full px-3.5 py-2.5 rounded-2xl text-xs resize-none focus:outline-none"
+                style={{ backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #334155' }}
               />
             </div>
-          )}
 
-          {/* Switch de Contenido Sensible (Foto / Video) */}
-          {(mode === 'image' || mode === 'video') && (
-            <label className="flex items-center justify-between p-3 rounded-2xl bg-slate-900 border border-slate-800 cursor-pointer">
-              <div className="flex items-center gap-2.5">
-                <EyeOff className="w-4 h-4 text-amber-400 shrink-0" />
-                <div>
-                  <p className="text-xs font-bold text-white">Contenido sensible</p>
-                  <p className="text-[10px] text-slate-400">Se muestra difuminado hasta que el usuario toque para verlo</p>
+            {/* Opciones de Seguridad */}
+            {(mode === 'image' || mode === 'video') && (
+              <label className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-900 border border-slate-800 cursor-pointer">
+                <div className="flex items-center gap-2.5">
+                  <EyeOff className="w-4 h-4 text-amber-400 shrink-0" />
+                  <div>
+                    <p className="text-xs font-bold" style={{ color: '#ffffff' }}>Contenido sensible</p>
+                    <p className="text-[10px]" style={{ color: '#94a3b8' }}>Se difumina hasta que el usuario toque para verlo</p>
+                  </div>
                 </div>
-              </div>
-              <input
-                type="checkbox"
-                checked={isSensitive}
-                onChange={(e) => setIsSensitive(e.target.checked)}
-                className="w-4 h-4 accent-pink-500 rounded"
-              />
-            </label>
-          )}
-
-          {/* Historia Oficial (Solo Admin en modo Story) */}
-          {target === 'story' && isAdmin && (
-            <label className="flex items-center justify-between p-3 rounded-2xl bg-pink-950/30 border border-pink-500/30 cursor-pointer">
-              <div>
-                <p className="text-xs font-bold text-pink-300">📢 Publicar como Historia Oficial</p>
-                <p className="text-[10px] text-slate-400">Visible para toda la plataforma Burbuja LGBTIQA+</p>
-              </div>
-              <input
-                type="checkbox"
-                checked={isOfficialStory}
-                onChange={(e) => setIsOfficialStory(e.target.checked)}
-                className="w-4 h-4 accent-pink-500 rounded"
-              />
-            </label>
-          )}
-        </div>
-
-        {/* Footer: Botón Publicar */}
-        <div className="p-3.5 border-t border-slate-800 bg-slate-900/90 shrink-0">
-          <button
-            type="button"
-            disabled={isPublishing || isCameraOpen || isRecordingAudio}
-            onClick={handleFinalPublish}
-            className="w-full py-3 rounded-2xl bg-gradient-to-r from-pink-600 via-purple-600 to-cyan-600 hover:opacity-95 disabled:opacity-50 text-white font-black text-sm flex items-center justify-center gap-2 shadow-xl shadow-pink-900/30 active:scale-[0.99] transition-all cursor-pointer"
-          >
-            {isPublishing ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Subiendo a la Burbuja...</span>
-              </>
-            ) : (
-              <>
-                <Send className="w-4 h-4" />
-                <span>{target === 'story' ? 'Publicar en mi Historia (24h)' : 'Publicar en la Comunidad'}</span>
-              </>
+                <input
+                  type="checkbox"
+                  checked={isSensitive}
+                  onChange={(e) => setIsSensitive(e.target.checked)}
+                  className="w-4 h-4 accent-pink-500"
+                />
+              </label>
             )}
-          </button>
+
+            {target === 'story' && isAdmin && (
+              <label className="flex items-center justify-between p-3.5 rounded-2xl bg-pink-950/40 border border-pink-500/40 cursor-pointer">
+                <div>
+                  <p className="text-xs font-bold" style={{ color: '#f9a8d4' }}>📢 Publicar como Historia Oficial</p>
+                  <p className="text-[10px]" style={{ color: '#cbd5e1' }}>Visible para toda la comunidad Burbuja LGBTIQA+</p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={isOfficialStory}
+                  onChange={(e) => setIsOfficialStory(e.target.checked)}
+                  className="w-4 h-4 accent-pink-500"
+                />
+              </label>
+            )}
+          </div>
+        )}
+
+        {/* ==================== FOOTER FIJO INFERIOR SIEMPRE VISIBLE ==================== */}
+        <div
+          className="p-3 border-t border-slate-800 shrink-0 z-30"
+          style={{ backgroundColor: '#0f172a' }}
+        >
+          {step === 'edit' ? (
+            <button
+              type="button"
+              disabled={!canProceedToDetails}
+              onClick={handleGoToDetails}
+              className="w-full py-3 rounded-2xl bg-gradient-to-r from-pink-600 to-purple-600 disabled:opacity-40 font-black text-sm flex items-center justify-center gap-2 shadow-xl active:scale-[0.99] transition-all cursor-pointer"
+              style={{ color: '#ffffff' }}
+            >
+              <span>Siguiente: Agregar título y descripción</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={isPublishing}
+              onClick={handleFinalPublish}
+              className="w-full py-3 rounded-2xl bg-gradient-to-r from-pink-600 via-purple-600 to-cyan-600 disabled:opacity-50 font-black text-sm flex items-center justify-center gap-2 shadow-xl active:scale-[0.99] transition-all cursor-pointer"
+              style={{ color: '#ffffff' }}
+            >
+              {isPublishing ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Subiendo publicación...</span>
+                </>
+              ) : (
+                <>
+                  <Send className="w-4 h-4" />
+                  <span>{target === 'story' ? 'Publicar Historia (24h)' : 'Publicar en Comunidad'}</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
     </div>

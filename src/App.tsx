@@ -1107,7 +1107,28 @@ export function App() {
       })
       .subscribe();
 
+    const handleAppWakeSync = () => {
+      if (document.visibilityState === 'visible') {
+        loadActiveDMs();
+      }
+    };
+    const handleWindowFocusSync = () => loadActiveDMs();
+    document.addEventListener('visibilitychange', handleAppWakeSync);
+    window.addEventListener('focus', handleWindowFocusSync);
+    window.addEventListener('online', handleWindowFocusSync);
+
+    // Sincronización periódica rápida (cada 4s) para que el contador "1" de mensajes sin leer aparezca al instante
+    const dmPollId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadActiveDMs();
+      }
+    }, 4000);
+
     return () => {
+      document.removeEventListener('visibilitychange', handleAppWakeSync);
+      window.removeEventListener('focus', handleWindowFocusSync);
+      window.removeEventListener('online', handleWindowFocusSync);
+      window.clearInterval(dmPollId);
       supabase.removeChannel(channel);
       supabase.removeChannel(statusBroadcastChannel);
     };
@@ -1750,13 +1771,12 @@ export function App() {
       pushNotificationService.sendBackgroundPush({
         targetCommunityId: selectedCommunity.id,
         excludePin: currentUser.pin,
-        title: isZump
-          ? `⚡ ¡Zump en ${selectedCommunity.name}!`
-          : `${selectedCommunity.icon || '🫧'} ${selectedCommunity.name}`,
+        title: 'Burbuja LGBTIQA+',
         body: isZump
-          ? `${currentUser.name} envió un ¡Zump! a la sala`
-          : `${currentUser.name}: ${text}`,
+          ? `¡Zump en la comunidad ${selectedCommunity.name}! ⚡`
+          : `Tienes nuevos mensajes en la comunidad ${selectedCommunity.name}.`,
         type: isZump ? 'zump' : 'community_message',
+        icon: '/bubble-notification-icon.svg',
         tag: `comm-${selectedCommunity.id}`,
         communityId: selectedCommunity.id,
         senderPin: currentUser.pin,

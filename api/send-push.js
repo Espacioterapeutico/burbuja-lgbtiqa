@@ -89,12 +89,18 @@ async function supabaseFetch(path, options = {}) {
     process.env.VITE_SUPABASE_ANON_KEY ||
     DEFAULT_SUPABASE_KEY;
 
+  const authHeaders = {
+    apikey: supabaseKey,
+    'Content-Type': 'application/json',
+  };
+  if (supabaseKey.startsWith('eyJ')) {
+    authHeaders.Authorization = `Bearer ${supabaseKey}`;
+  }
+
   const res = await fetch(`${supabaseUrl}/rest/v1/${path}`, {
     ...options,
     headers: {
-      apikey: supabaseKey,
-      Authorization: `Bearer ${supabaseKey}`,
-      'Content-Type': 'application/json',
+      ...authHeaders,
       ...(options.headers || {}),
     },
   });
@@ -155,9 +161,10 @@ async function normalizeIncomingBody(rawBody) {
       return {
         targetPins: rec.to_user_pin ? [rec.to_user_pin] : [],
         excludePin: rec.from_user_pin || '',
-        title: `🫧 ${rec.from_user_name || 'Alguien'} quiere conectar su burbuja`,
-        body: rec.intro_message || 'Tienes una nueva solicitud de conexión en Burbuja LGBTIQA+',
+        title: 'Burbuja LGBTIQA+',
+        body: 'Te ha llegado una nueva solicitud.',
         type: 'connection_request',
+        icon: '/bubble-notification-icon.svg',
         tag: `req-${rec.to_user_pin || 'general'}`,
         senderPin: rec.from_user_pin || '',
       };
@@ -165,13 +172,8 @@ async function normalizeIncomingBody(rawBody) {
 
     if (rawBody.table === 'chat_messages') {
       const communityId = String(rec.community_id || '');
-      const senderName = String(rec.sender_name || 'Burbuja LGBTIQA+');
+      const senderName = String(rec.sender_name || '');
       const isZump = !!rec.is_zump || rec.text === '⚡ ¡ZUMBIDO!';
-      const textBody = isZump
-        ? 'Te ha enviado un ¡Zump! ⚡ en Burbuja LGBTIQA+'
-        : rec.audio_url
-        ? '🎙️ Te envió una nota de voz'
-        : String(rec.text || 'Nuevo mensaje').replace(/^\[VIEW_ONCE\]\s*/i, '');
 
       // Buscar PIN del remitente para excluirlo y no auto-notificarlo
       let senderPin = '';
@@ -194,21 +196,34 @@ async function normalizeIncomingBody(rawBody) {
         return {
           targetPins: pins,
           excludePin: senderPin,
-          title: isZump ? `⚡ ¡Zump de ${senderName}!` : `💬 ${senderName}`,
-          body: textBody,
+          title: 'Burbuja LGBTIQA+',
+          body: isZump ? '¡Te han enviado un Zump! ⚡' : 'Te ha llegado un mensaje privado.',
           type: isZump ? 'zump' : 'direct_message',
+          icon: '/bubble-notification-icon.svg',
           tag: `dm-${communityId}`,
           communityId,
           senderPin,
         };
       }
 
+      let communityName = 'tu comunidad';
+      if (communityId) {
+        const commRes = await supabaseFetch(
+          `communities?select=name&id=eq.${encodeURIComponent(communityId)}&limit=1`
+        );
+        if (commRes.ok) {
+          const comms = await commRes.json();
+          if (comms?.[0]?.name) communityName = String(comms[0].name);
+        }
+      }
+
       return {
         targetCommunityId: communityId,
         excludePin: senderPin,
-        title: isZump ? `⚡ ¡Zump de ${senderName}!` : `🫧 ${senderName}`,
-        body: textBody,
+        title: 'Burbuja LGBTIQA+',
+        body: `Tienes nuevos mensajes en la comunidad ${communityName}.`,
         type: isZump ? 'zump' : 'community_message',
+        icon: '/bubble-notification-icon.svg',
         tag: `comm-${communityId}`,
         communityId,
         senderPin,
@@ -250,7 +265,7 @@ export default async function handler(req, res) {
       body: messageBody,
       type = 'general',
       url = '/',
-      icon = '/logo.svg',
+      icon = '/bubble-notification-icon.svg',
       tag = 'burbuja-notification',
       communityId = '',
       senderPin = '',
@@ -302,7 +317,7 @@ export default async function handler(req, res) {
               },
               notification: {
                 icon: String(icon),
-                badge: '/favicon.svg',
+                badge: '/bubble-notification-icon.svg',
                 tag: String(tag),
                 renotify: true,
               },

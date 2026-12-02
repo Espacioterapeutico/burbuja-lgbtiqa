@@ -245,12 +245,12 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
     window.addEventListener('focus', handleOnlineSync);
     window.addEventListener('online', handleOnlineSync);
 
-    // Respaldo ligero cada 12s mientras el chat está abierto (por si Android/iOS duerme el WebSocket)
+    // Respaldo rápido cada 2.5s mientras el chat está abierto (garantiza mensajes en vivo aunque Realtime duerma)
     const fallbackPollId = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         fetchLatestFromSupabase();
       }
-    }, 12000);
+    }, 2500);
 
     // 3. Suscripción Realtime a nuevos mensajes
     const channel = supabase

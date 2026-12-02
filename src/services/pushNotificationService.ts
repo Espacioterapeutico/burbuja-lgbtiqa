@@ -93,9 +93,15 @@ export const pushNotificationService = {
   async registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
     if (!this.isSupported()) return null;
     try {
-      const existing = await navigator.serviceWorker.getRegistration('/firebase-messaging-sw.js');
-      if (existing) return existing;
-      return await navigator.serviceWorker.register('/firebase-messaging-sw.js', { scope: '/' });
+      let reg = await navigator.serviceWorker.getRegistration('/firebase-messaging-sw.js');
+      if (!reg) {
+        reg = await navigator.serviceWorker.register('/firebase-messaging-sw.js', { scope: '/' });
+      }
+      // Esperar a que el Service Worker esté activo antes de solicitar token FCM
+      if (!reg.active) {
+        await navigator.serviceWorker.ready;
+      }
+      return reg;
     } catch (err) {
       console.warn('[FCM] Error registrando Service Worker:', err);
       return null;
@@ -173,7 +179,11 @@ export const pushNotificationService = {
       );
 
       if (error) {
-        console.warn('[FCM] No se pudo guardar el token en Supabase (¿ejecutaste schema.sql?):', error.message);
+        console.warn('[FCM] Error guardando token en Supabase:', error.message);
+        return {
+          ok: false,
+          reason: `Permiso concedido, pero Supabase rechazó guardar el token (${error.message}). Revisa permisos de user_fcm_tokens.`,
+        };
       }
 
       return { ok: true, token };

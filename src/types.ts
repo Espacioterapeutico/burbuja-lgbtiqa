@@ -72,6 +72,7 @@ export interface StoryItem {
   id: string;
   type?: 'image' | 'video' | 'audio' | 'text';
   mediaUrl: string;
+  mediaUrls?: string[]; // Carrusel de hasta 10 imágenes
   videoUrl?: string;
   audioUrl?: string;
   audioDurationSeconds?: number;
@@ -82,6 +83,7 @@ export interface StoryItem {
   postBg?: string;
   textColor?: string;
   textFont?: string;
+  textFrame?: 'bubble' | 'none';
   filterCss?: string;
   trimStart?: number;
   trimEnd?: number;
@@ -171,6 +173,7 @@ export interface CommunityPost {
   title?: string;
   content: string; // Text content or description
   mediaUrl?: string;
+  mediaUrls?: string[]; // Carrusel / carrete de hasta 10 imágenes
   videoUrl?: string;
   audioUrl?: string;
   audioDurationSeconds?: number;
@@ -183,6 +186,7 @@ export interface CommunityPost {
   postBg?: string;
   textColor?: string;
   textFont?: string;
+  textFrame?: 'bubble' | 'none';
   filterCss?: string;
   trimStart?: number;
   trimEnd?: number;

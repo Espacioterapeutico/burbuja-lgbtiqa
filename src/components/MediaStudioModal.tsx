@@ -34,10 +34,12 @@ import { storageService } from '../services/storageService';
 import { applyVoiceEffect, VOICE_EFFECT_OPTIONS } from '../utils/voiceEffects';
 import { mediaContentService, type MusicSearchResult } from '../services/mediaContentService';
 import { useBackHandler } from '../utils/navigationManager';
+import { TextBubbleFrame } from './TextBubbleFrame';
 
 export interface MediaStudioPayload {
   type: PostType;
   mediaUrl?: string;
+  mediaUrls?: string[];
   videoUrl?: string;
   audioUrl?: string;
   audioDurationSeconds?: number;
@@ -47,6 +49,7 @@ export interface MediaStudioPayload {
   postBg?: string;
   textColor?: string;
   textFont?: string;
+  textFrame?: 'bubble' | 'none';
   filterCss?: string;
   trimStart?: number;
   trimEnd?: number;
@@ -161,7 +164,9 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
   const videoChunksRef = useRef<Blob[]>([]);
   const videoTimerRef = useRef<any>(null);
 
-  // --- PHOTO EDITOR STATE ---
+  // --- PHOTO EDITOR STATE (Soporte de 1 hasta 10 imágenes en carrusel) ---
+  const [photoSlides, setPhotoSlides] = useState<{ id: string; rawSrc: string; bakedDataUrl?: string; filterIndex: number }[]>([]);
+  const [activePhotoSlideIdx, setActivePhotoSlideIdx] = useState(0);
   const [rawImageUrl, setRawImageUrl] = useState<string | null>(null);
   const [bakedPreviewDataUrl, setBakedPreviewDataUrl] = useState<string | null>(null);
   const [photoOverlayText, setPhotoOverlayText] = useState('');
@@ -217,6 +222,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
   const [textBg, setTextBg] = useState(BG_PRESETS[0].bg);
   const [textColor, setTextColor] = useState('#ffffff');
   const [textFont, setTextFont] = useState(FONT_PRESETS[0].id);
+  const [textFrame, setTextFrame] = useState<'bubble' | 'none'>('bubble');
 
   // --- POLL POST STATE ---
   const [pollQuestion, setPollQuestion] = useState('');
@@ -328,7 +334,17 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
     ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
     const dataUrl = canvas.toDataURL('image/webp', 0.9);
     stopAllStreams();
-    loadImageIntoEditor(dataUrl);
+    if (photoSlides.length < 10) {
+      const newEntry = {
+        id: `slide-cam-${Date.now()}`,
+        rawSrc: dataUrl,
+        filterIndex: 0
+      };
+      const nextIdx = photoSlides.length;
+      setPhotoSlides(prev => [...prev, newEntry]);
+      setActivePhotoSlideIdx(nextIdx);
+    }
+    loadImageIntoEditor(dataUrl, true, 0);
   };
 
   const handleStartVideoRecording = () => {
@@ -374,13 +390,15 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
     }
   };
 
-  // --- PHOTO CANVAS EDITOR ---
-  const loadImageIntoEditor = (src: string) => {
+  // --- PHOTO CANVAS EDITOR (Carrusel de 1 a 10 imágenes) ---
+  const loadImageIntoEditor = (src: string, resetOverlays = true, targetFilterIdx = 0) => {
     setRawImageUrl(src);
-    setBlurStrokes([]);
-    setStickers([]);
-    setPhotoOverlayText('');
-    setFilterIndex(0);
+    if (resetOverlays) {
+      setBlurStrokes([]);
+      setStickers([]);
+      setPhotoOverlayText('');
+    }
+    setFilterIndex(targetFilterIdx);
 
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -391,16 +409,87 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
     img.src = src;
   };
 
-  const handleSelectPhotoFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      if (typeof ev.target?.result === 'string') {
-        loadImageIntoEditor(ev.target.result);
+  // Guarda el canvas horneado del slide actual antes de cambiar a otro slide
+  const snapshotCurrentSlide = () => {
+    if (!photoCanvasRef.current || photoSlides.length === 0) return null;
+    try {
+      const dataUrl = photoCanvasRef.current.toDataURL('image/webp', 0.86);
+      setPhotoSlides(prev =>
+        prev.map((s, idx) => (idx === activePhotoSlideIdx ? { ...s, bakedDataUrl: dataUrl, filterIndex } : s))
+      );
+      return dataUrl;
+    } catch {
+      return null;
+    }
+  };
+
+  const handleSwitchPhotoSlide = (nextIdx: number) => {
+    if (nextIdx === activePhotoSlideIdx || nextIdx < 0 || nextIdx >= photoSlides.length) return;
+    snapshotCurrentSlide();
+    const target = photoSlides[nextIdx];
+    setActivePhotoSlideIdx(nextIdx);
+    loadImageIntoEditor(target.bakedDataUrl || target.rawSrc, true, target.filterIndex);
+  };
+
+  const handleRemovePhotoSlide = (idxToRemove: number) => {
+    setPhotoSlides(prev => {
+      const next = prev.filter((_, i) => i !== idxToRemove);
+      if (next.length === 0) {
+        setRawImageUrl(null);
+        setActivePhotoSlideIdx(0);
+        setActiveTool('none');
+        setIsBlurBrushActive(false);
+      } else {
+        const newIdx = Math.min(idxToRemove, next.length - 1);
+        setActivePhotoSlideIdx(newIdx);
+        loadImageIntoEditor(next[newIdx].bakedDataUrl || next[newIdx].rawSrc, true, next[newIdx].filterIndex);
       }
-    };
-    reader.readAsDataURL(file);
+      return next;
+    });
+  };
+
+  const handleSelectPhotoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    const remaining = Math.max(0, 10 - photoSlides.length);
+    if (remaining === 0) {
+      setErrorMsg('Máximo 10 imágenes por publicación.');
+      e.target.value = '';
+      return;
+    }
+
+    const toAdd = files.slice(0, remaining);
+    if (files.length > remaining) {
+      setErrorMsg(`Se agregaron ${remaining} fotos (límite máximo: 10 imágenes por carrete).`);
+    } else {
+      setErrorMsg(null);
+    }
+
+    if (photoSlides.length > 0) {
+      snapshotCurrentSlide();
+    }
+
+    const readFileAsDataUrl = (file: File) =>
+      new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => resolve((ev.target?.result as string) || '');
+        reader.readAsDataURL(file);
+      });
+
+    const dataUrls = (await Promise.all(toAdd.map(readFileAsDataUrl))).filter(Boolean);
+    if (dataUrls.length === 0) return;
+
+    const newEntries = dataUrls.map((src, i) => ({
+      id: `slide-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 5)}`,
+      rawSrc: src,
+      filterIndex: 0
+    }));
+
+    const startIdx = photoSlides.length;
+    setPhotoSlides(prev => [...prev, ...newEntries]);
+    setActivePhotoSlideIdx(startIdx);
+    loadImageIntoEditor(newEntries[0].rawSrc, true, 0);
     e.target.value = '';
   };
 
@@ -648,9 +737,8 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
     setErrorMsg(null);
     setActiveTool('none');
     if (mode === 'image' && photoCanvasRef.current) {
-      try {
-        setBakedPreviewDataUrl(photoCanvasRef.current.toDataURL('image/webp', 0.88));
-      } catch {}
+      const snap = snapshotCurrentSlide();
+      if (snap) setBakedPreviewDataUrl(snap);
     }
     setStep('details');
   };
@@ -670,29 +758,37 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
       }
 
       if (mode === 'image') {
-        let blob: Blob;
-        if (bakedPreviewDataUrl) {
-          const resp = await fetch(bakedPreviewDataUrl);
-          blob = await resp.blob();
-        } else if (photoCanvasRef.current) {
-          blob = await new Promise((resolve, reject) => {
-            photoCanvasRef.current?.toBlob(
-              b => (b ? resolve(b) : reject(new Error('Error procesando imagen'))),
-              'image/webp',
-              0.84
-            );
-          });
-        } else {
-          setErrorMsg('Elige o toma una foto primero.');
+        const slidesToUpload = photoSlides.length > 0
+          ? photoSlides.map((s, idx) =>
+              idx === activePhotoSlideIdx && bakedPreviewDataUrl
+                ? { ...s, bakedDataUrl: bakedPreviewDataUrl }
+                : s
+            )
+          : bakedPreviewDataUrl
+          ? [{ id: 'single', rawSrc: bakedPreviewDataUrl, bakedDataUrl: bakedPreviewDataUrl, filterIndex: 0 }]
+          : [];
+
+        if (slidesToUpload.length === 0) {
+          setErrorMsg('Elige o toma al menos una foto primero.');
           setIsPublishing(false);
           return;
         }
-        const bakedFile = new File([blob], `burbuja-photo-${Date.now()}.webp`, { type: 'image/webp' });
-        const upload = await storageService.uploadMedia(bakedFile, folder);
+
+        const uploadedUrls: string[] = [];
+        for (let i = 0; i < slidesToUpload.length; i++) {
+          const slide = slidesToUpload[i];
+          const srcToUpload = slide.bakedDataUrl || slide.rawSrc;
+          const resp = await fetch(srcToUpload);
+          const blob = await resp.blob();
+          const bakedFile = new File([blob], `burbuja-photo-${Date.now()}-${i}.webp`, { type: blob.type || 'image/webp' });
+          const upload = await storageService.uploadMedia(bakedFile, folder);
+          uploadedUrls.push(upload.url);
+        }
 
         await onPublish({
           type: 'image',
-          mediaUrl: upload.url,
+          mediaUrl: uploadedUrls[0],
+          mediaUrls: uploadedUrls.length > 1 ? uploadedUrls : undefined,
           title: postTitle.trim() || undefined,
           content: caption.trim() || 'Compartiendo un momento en Burbuja 🫧',
           musicTrack: selectedMusicTrack || undefined,
@@ -764,6 +860,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
           postBg: textBg,
           textColor,
           textFont,
+          textFrame,
           isOfficialStory
         });
       } else if (mode === 'poll') {
@@ -921,7 +1018,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
         {step === 'edit' && (
           <div className="flex-1 relative flex flex-col overflow-hidden bg-black">
             {/* Inputs ocultos */}
-            <input ref={photoInputRef} type="file" accept="image/*" className="hidden" onChange={handleSelectPhotoFile} />
+            <input ref={photoInputRef} type="file" accept="image/*" multiple className="hidden" onChange={handleSelectPhotoFile} />
             <input ref={videoInputRef} type="file" accept="video/*" className="hidden" onChange={handleSelectVideoFile} />
             <input ref={videoOverlayImgInputRef} type="file" accept="image/*" className="hidden" onChange={handleSelectVideoOverlayImage} />
             <input ref={localMusicInputRef} type="file" accept="audio/*" className="hidden" onChange={handleSelectLocalMusic} />
@@ -992,9 +1089,9 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                     <Camera className="w-9 h-9 text-pink-400" />
                   </div>
                   <div className="space-y-1">
-                    <p className="text-base font-black" style={{ color: '#ffffff' }}>Sube o toma una foto</p>
+                    <p className="text-base font-black" style={{ color: '#ffffff' }}>Sube 1 o hasta 10 fotos</p>
                     <p className="text-xs max-w-xs" style={{ color: '#94a3b8' }}>
-                      Desliza hacia los lados para cambiar de filtro, agrega texto, stickers o difumina zonas privadas.
+                      Crea una foto o un carrusel (máx. 10), desliza para cambiar filtros, añade texto, stickers o difumina zonas privadas.
                     </p>
                   </div>
                   <div className="flex gap-3 w-full max-w-xs">
@@ -1133,11 +1230,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => {
-                        setRawImageUrl(null);
-                        setActiveTool('none');
-                        setIsBlurBrushActive(false);
-                      }}
+                      onClick={() => handleRemovePhotoSlide(activePhotoSlideIdx)}
                       className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-90 transition-transform"
                     >
                       <div className="p-2.5 rounded-full bg-rose-950/80 border border-rose-500/40 backdrop-blur-md shadow-lg" style={{ color: '#fda4af' }}>
@@ -1145,6 +1238,37 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                       </div>
                       <span className="text-[9px] font-bold drop-shadow" style={{ color: '#fda4af' }}>Quitar</span>
                     </button>
+                  </div>
+
+                  {/* TIRA INFERIOR DEL CARRUSEL (1 a 10 FOTOS) */}
+                  <div className="absolute bottom-2.5 inset-x-3 z-20 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1 px-2 rounded-2xl bg-black/70 backdrop-blur-md border border-white/15">
+                    {photoSlides.map((slide, idx) => (
+                      <button
+                        key={slide.id}
+                        type="button"
+                        onClick={() => handleSwitchPhotoSlide(idx)}
+                        className={`relative w-10 h-10 rounded-xl overflow-hidden shrink-0 border-2 transition-all cursor-pointer ${
+                          idx === activePhotoSlideIdx ? 'border-pink-400 scale-105 shadow-lg' : 'border-white/20 opacity-75'
+                        }`}
+                      >
+                        <img src={slide.bakedDataUrl || slide.rawSrc} alt={`Foto ${idx + 1}`} className="w-full h-full object-cover" />
+                        <span className="absolute bottom-0 right-0 px-1 text-[8px] font-black bg-black/75" style={{ color: '#ffffff' }}>
+                          {idx + 1}
+                        </span>
+                      </button>
+                    ))}
+                    {photoSlides.length < 10 && (
+                      <button
+                        type="button"
+                        onClick={() => photoInputRef.current?.click()}
+                        className="h-10 px-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-dashed border-white/40 flex items-center gap-1 text-[10px] font-black shrink-0 cursor-pointer"
+                        style={{ color: '#ffffff' }}
+                        title="Agregar más fotos (máx 10)"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>{photoSlides.length}/10</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               )
@@ -1391,22 +1515,48 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
               </div>
             )}
 
-            {/* 4. EDITOR DE TEXTO */}
+            {/* 4. EDITOR DE TEXTO CON MARCO DE BURBUJA */}
             {mode === 'text' && (
               <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-950">
                 <div
-                  className="aspect-[4/5] max-h-[340px] w-full rounded-3xl p-6 flex items-center justify-center text-center border border-white/15 shadow-xl"
+                  className="aspect-[4/5] max-h-[340px] w-full rounded-3xl p-5 flex items-center justify-center text-center border border-white/15 shadow-xl overflow-hidden"
                   style={{ background: textBg }}
                 >
-                  <textarea
-                    value={textBody}
-                    onChange={(e) => setTextBody(e.target.value)}
-                    placeholder="Escribe tu mensaje aquí..."
-                    maxLength={320}
-                    rows={5}
-                    className={`w-full text-center text-xl resize-none focus:outline-none ${textFont}`}
-                    style={{ backgroundColor: 'transparent', color: textColor, border: 'none' }}
-                  />
+                  <TextBubbleFrame isShortText={textBody.length <= 85} frame={textFrame}>
+                    <textarea
+                      value={textBody}
+                      onChange={(e) => setTextBody(e.target.value)}
+                      placeholder="Escribe tu mensaje dentro de la burbuja..."
+                      maxLength={320}
+                      rows={textBody.length <= 85 ? 4 : 6}
+                      className={`w-full text-center text-lg resize-none focus:outline-none ${textFont}`}
+                      style={{ backgroundColor: 'transparent', color: textColor, border: 'none' }}
+                    />
+                  </TextBubbleFrame>
+                </div>
+
+                {/* Toggle Marco Burbuja vs Sin marco */}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTextFrame('bubble')}
+                    className={`flex-1 py-2 rounded-xl text-xs font-black border cursor-pointer ${
+                      textFrame === 'bubble' ? 'bg-sky-500/30 border-sky-400' : 'bg-slate-900 border-slate-800'
+                    }`}
+                    style={{ color: '#ffffff' }}
+                  >
+                    🫧 Marco Burbuja
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTextFrame('none')}
+                    className={`flex-1 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                      textFrame === 'none' ? 'bg-pink-600/40 border-pink-400' : 'bg-slate-900 border-slate-800'
+                    }`}
+                    style={{ color: '#ffffff' }}
+                  >
+                    ✨ Sin marco
+                  </button>
                 </div>
 
                 <div>

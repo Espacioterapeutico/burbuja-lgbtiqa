@@ -17,6 +17,7 @@ import confetti from 'canvas-confetti';
 import type { Contact } from '../types';
 import { VOICE_EFFECT_OPTIONS } from '../utils/voiceEffects';
 import { useBackHandler } from '../utils/navigationManager';
+import { TextBubbleFrame } from './TextBubbleFrame';
 
 interface StoryViewerModalProps {
   contact: Contact | null;
@@ -169,15 +170,17 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
             </div>
           ) : storyType === 'text' ? (
             <div
-              className="w-full h-full flex flex-col items-center justify-center p-8 text-center"
+              className="w-full h-full flex flex-col items-center justify-center p-6 text-center"
               style={{ background: currentStory.postBg || 'linear-gradient(135deg, #be185d 0%, #7e22ce 50%, #0e7490 100%)' }}
             >
-              <p
-                className={`text-xl leading-relaxed max-w-xs drop-shadow-md whitespace-pre-wrap ${currentStory.textFont || 'font-extrabold'}`}
-                style={{ color: currentStory.textColor || '#ffffff' }}
-              >
-                {currentStory.caption}
-              </p>
+              <TextBubbleFrame isShortText={(currentStory.caption || '').length <= 85} frame={currentStory.textFrame || 'bubble'}>
+                <p
+                  className={`text-lg leading-relaxed drop-shadow-md whitespace-pre-wrap ${currentStory.textFont || 'font-extrabold'}`}
+                  style={{ color: currentStory.textColor || '#ffffff' }}
+                >
+                  {currentStory.caption}
+                </p>
+              </TextBubbleFrame>
             </div>
           ) : (
             <img

@@ -44,6 +44,7 @@ import { build7525Feed } from '../utils/feedAlgorithm';
 import { useBackHandler } from '../utils/navigationManager';
 import { MediaStudioModal, type MediaStudioPayload } from './MediaStudioModal';
 import { VOICE_EFFECT_OPTIONS } from '../utils/voiceEffects';
+import { TextBubbleFrame } from './TextBubbleFrame';
 
 interface CommunityViewProps {
   communities: Community[];
@@ -144,6 +145,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const [studioInitialMode, setStudioInitialMode] = useState<PostType>('image');
   const [revealedSensitiveIds, setRevealedSensitiveIds] = useState<Record<string, boolean>>({});
   const [votedPolls, setVotedPolls] = useState<Record<string, string>>({});
+  const [carouselIndices, setCarouselIndices] = useState<Record<string, number>>({});
+  const carouselTouchXRef = useRef<number | null>(null);
   const [playingPostMusicId, setPlayingPostMusicId] = useState<string | null>(null);
   const postMusicAudioRef = useRef<HTMLAudioElement | null>(null);
   const [activeCommentsPostId, setActiveCommentsPostId] = useState<string | null>(null);
@@ -896,21 +899,74 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         </div>
                       )}
                     </div>
-                  ) : post.type === 'image' && post.mediaUrl ? (
-                    <img
-                      src={post.mediaUrl}
-                      alt={post.title || 'Publicación'}
-                      className={`w-full h-full object-cover transition-all duration-300 ${
-                        post.isSensitive && !revealedSensitiveIds[post.id] ? 'blur-2xl scale-105' : 'cursor-pointer'
-                      }`}
-                      onClick={() => {
-                        if (post.isSensitive && !revealedSensitiveIds[post.id]) {
-                          setRevealedSensitiveIds(prev => ({ ...prev, [post.id]: true }));
-                        } else {
-                          setZoomImage(post.mediaUrl || null);
-                        }
-                      }}
-                    />
+                  ) : post.type === 'image' && (post.mediaUrl || (post.mediaUrls && post.mediaUrls.length > 0)) ? (
+                    (() => {
+                      const slides = post.mediaUrls && post.mediaUrls.length > 0 ? post.mediaUrls : [post.mediaUrl!];
+                      const activeSlide = Math.min(carouselIndices[post.id] || 0, slides.length - 1);
+                      const currentImg = slides[activeSlide];
+                      const isBlurred = !!post.isSensitive && !revealedSensitiveIds[post.id];
+
+                      return (
+                        <div
+                          className="relative w-full h-full"
+                          onTouchStart={(e) => {
+                            if (slides.length > 1) carouselTouchXRef.current = e.touches[0].clientX;
+                          }}
+                          onTouchEnd={(e) => {
+                            if (slides.length <= 1 || carouselTouchXRef.current === null) return;
+                            const dx = e.changedTouches[0].clientX - carouselTouchXRef.current;
+                            carouselTouchXRef.current = null;
+                            if (Math.abs(dx) > 40) {
+                              setCarouselIndices(prev => ({
+                                ...prev,
+                                [post.id]: dx < 0
+                                  ? Math.min(slides.length - 1, activeSlide + 1)
+                                  : Math.max(0, activeSlide - 1)
+                              }));
+                            }
+                          }}
+                        >
+                          <img
+                            src={currentImg}
+                            alt={post.title || 'Publicación'}
+                            className={`w-full h-full object-cover transition-all duration-300 ${
+                              isBlurred ? 'blur-2xl scale-105' : 'cursor-pointer'
+                            }`}
+                            onClick={() => {
+                              if (isBlurred) {
+                                setRevealedSensitiveIds(prev => ({ ...prev, [post.id]: true }));
+                              } else {
+                                setZoomImage(currentImg);
+                              }
+                            }}
+                          />
+
+                          {/* Controles e indicadores de Carrusel (si hay más de 1 foto) */}
+                          {slides.length > 1 && !isBlurred && (
+                            <>
+                              <div className="absolute top-16 left-4 z-20 px-2.5 py-0.5 rounded-full bg-black/60 backdrop-blur-md border border-white/15 text-[10px] font-black text-white">
+                                📷 {activeSlide + 1} / {slides.length}
+                              </div>
+                              <div className="absolute bottom-24 inset-x-0 z-20 flex items-center justify-center gap-1.5 pointer-events-auto">
+                                {slides.map((_, sIdx) => (
+                                  <button
+                                    key={sIdx}
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setCarouselIndices(prev => ({ ...prev, [post.id]: sIdx }));
+                                    }}
+                                    className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                                      sIdx === activeSlide ? 'w-5 bg-pink-400' : 'w-1.5 bg-white/50'
+                                    }`}
+                                  />
+                                ))}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })()
                   ) : post.type === 'audio' && post.audioUrl ? (
                     /* Tarjeta de Audio con Reproductor y Badge de Distorsión */
                     <div
@@ -986,9 +1042,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       </div>
                     </div>
                   ) : (
-                    /* Tarjeta de Texto Personalizable */
+                    /* Tarjeta de Texto Personalizable con Marco Burbuja */
                     <div
-                      className={`w-full h-full flex flex-col items-center justify-center p-8 text-center ${
+                      className={`w-full h-full flex flex-col items-center justify-center p-6 text-center ${
                         post.postBg && post.postBg.startsWith('from-') ? `bg-gradient-to-br ${post.postBg}` : ''
                       }`}
                       style={
@@ -999,17 +1055,19 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           : undefined
                       }
                     >
-                      {post.title && (
-                        <h3 className="text-xl font-black leading-snug drop-shadow-md max-w-xs mb-3" style={{ color: post.textColor || '#ffffff' }}>
-                          {post.title}
-                        </h3>
-                      )}
-                      <p
-                        className={`text-xl leading-relaxed max-w-xs drop-shadow-md whitespace-pre-wrap ${post.textFont || 'font-extrabold'}`}
-                        style={{ color: post.textColor || '#ffffff' }}
-                      >
-                        {post.content}
-                      </p>
+                      <TextBubbleFrame isShortText={(post.content || '').length <= 85} frame={post.textFrame || 'bubble'}>
+                        {post.title && (
+                          <h3 className="text-base font-black leading-snug drop-shadow-md mb-2" style={{ color: post.textColor || '#ffffff' }}>
+                            {post.title}
+                          </h3>
+                        )}
+                        <p
+                          className={`text-lg leading-relaxed drop-shadow-md whitespace-pre-wrap ${post.textFont || 'font-extrabold'}`}
+                          style={{ color: post.textColor || '#ffffff' }}
+                        >
+                          {post.content}
+                        </p>
+                      </TextBubbleFrame>
                     </div>
                   )}
 

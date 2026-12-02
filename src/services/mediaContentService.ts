@@ -10,6 +10,7 @@ export interface MusicSearchResult {
 }
 
 const POST_PREFIX = 'post_';
+const POST_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 días máximos por publicación en comunidad
 const STORY_PREFIX = 'story_24h_';
 const STORY_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -42,26 +43,35 @@ export const mediaContentService = {
 
   /**
    * Guarda una publicación de comunidad en Supabase (usando tabla chat_messages con prefijo post_)
-   * y en caché local para respuesta instantánea.
+   * y en caché local para respuesta instantánea. Duración máxima: 7 días.
    */
   async publishCommunityPost(post: CommunityPost): Promise<void> {
     const storageKey = `burbuja_posts_${post.communityId}`;
+    const cutoff = Date.now() - POST_TTL_MS;
+    const postWithDate: CommunityPost = {
+      ...post,
+      createdAt: post.createdAt || new Date().toISOString()
+    };
+
     try {
       const existing: CommunityPost[] = JSON.parse(localStorage.getItem(storageKey) || '[]');
-      localStorage.setItem(storageKey, JSON.stringify([post, ...existing.filter(p => p.id !== post.id)]));
+      const fresh = existing.filter(
+        p => p.id !== postWithDate.id && (!p.createdAt || new Date(p.createdAt).getTime() > cutoff)
+      );
+      localStorage.setItem(storageKey, JSON.stringify([postWithDate, ...fresh]));
     } catch {}
 
     try {
       await supabase.from('chat_messages').insert([{
-        id: post.id,
-        community_id: `${POST_PREFIX}${post.communityId}`,
-        sender_name: post.creatorName,
-        sender_avatar: post.creatorAvatar || '/logo.svg',
-        sender_pronouns: post.creatorPin,
-        text: JSON.stringify(post),
-        image_url: post.mediaUrl || post.videoUrl || null,
-        audio_url: post.audioUrl || post.musicPreviewUrl || null,
-        audio_duration_seconds: post.audioDurationSeconds || null
+        id: postWithDate.id,
+        community_id: `${POST_PREFIX}${postWithDate.communityId}`,
+        sender_name: postWithDate.creatorName,
+        sender_avatar: postWithDate.creatorAvatar || '/logo.svg',
+        sender_pronouns: postWithDate.creatorPin,
+        text: JSON.stringify(postWithDate),
+        image_url: postWithDate.mediaUrl || postWithDate.videoUrl || null,
+        audio_url: postWithDate.audioUrl || postWithDate.musicPreviewUrl || null,
+        audio_duration_seconds: postWithDate.audioDurationSeconds || null
       }]);
     } catch (err) {
       console.warn('No se pudo guardar el post en Supabase:', err);
@@ -69,42 +79,57 @@ export const mediaContentService = {
   },
 
   /**
-   * Carga publicaciones reales de una comunidad desde Supabase + caché local
+   * Carga publicaciones activas (últimos 7 días) de una comunidad y purga automáticamente las vencidas
    */
   async fetchCommunityPosts(communityId: string): Promise<CommunityPost[]> {
     const storageKey = `burbuja_posts_${communityId}`;
+    const cutoffMs = Date.now() - POST_TTL_MS;
+    const cutoffIso = new Date(cutoffMs).toISOString();
+
     let localPosts: CommunityPost[] = [];
     try {
-      localPosts = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      const raw: CommunityPost[] = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      localPosts = raw.filter(p => !p.createdAt || new Date(p.createdAt).getTime() > cutoffMs);
+      localStorage.setItem(storageKey, JSON.stringify(localPosts));
     } catch {}
+
+    // Purga automática en segundo plano de publicaciones con más de 7 días para liberar memoria/BD
+    supabase
+      .from('chat_messages')
+      .delete()
+      .eq('community_id', `${POST_PREFIX}${communityId}`)
+      .lt('created_at', cutoffIso)
+      .then(() => {});
 
     try {
       const { data, error } = await supabase
         .from('chat_messages')
         .select('*')
         .eq('community_id', `${POST_PREFIX}${communityId}`)
+        .gte('created_at', cutoffIso)
         .order('created_at', { ascending: false })
         .limit(60);
 
-      if (!error && data && data.length > 0) {
+      if (!error && data) {
         const parsed: CommunityPost[] = [];
         for (const row of data) {
           try {
             const p = JSON.parse(row.text) as CommunityPost;
             if (p && p.id) {
-              parsed.push({
-                ...p,
-                createdAt: p.createdAt || row.created_at
-              });
+              const createdAt = p.createdAt || row.created_at;
+              if (!createdAt || new Date(createdAt).getTime() > cutoffMs) {
+                parsed.push({
+                  ...p,
+                  createdAt
+                });
+              }
             }
           } catch {}
         }
-        if (parsed.length > 0) {
-          try {
-            localStorage.setItem(storageKey, JSON.stringify(parsed));
-          } catch {}
-          return parsed;
-        }
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(parsed));
+        } catch {}
+        return parsed;
       }
     } catch (err) {
       console.warn('Error cargando posts de comunidad:', err);

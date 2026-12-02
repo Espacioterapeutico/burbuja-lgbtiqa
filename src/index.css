@@ -177,6 +177,19 @@
   animation: zump-shake 0.6s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
 
+/* Burbuja iridiscente que aparece y explota al cambiar de modo en el estudio */
+@keyframes bubble-mode-pop {
+  0% { transform: scale(0.55); opacity: 0; }
+  25% { transform: scale(1.06); opacity: 1; }
+  68% { transform: scale(1); opacity: 1; }
+  88% { transform: scale(1.22); opacity: 0.5; }
+  100% { transform: scale(1.42); opacity: 0; }
+}
+
+.animate-bubble-mode-pop {
+  animation: bubble-mode-pop 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 /* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 5px;

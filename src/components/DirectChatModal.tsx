@@ -27,6 +27,7 @@ import { useBackHandler } from '../utils/navigationManager';
 import { stickerService, type LocalSticker } from '../services/stickerService';
 import { StickerPickerPanel } from './StickerPickerPanel';
 import { StickerCreatorModal } from './StickerCreatorModal';
+import { ContactProfileModal } from './ContactProfileModal';
 import { StickerMessageView } from './StickerMessageView';
 
 interface DirectChatModalProps {
@@ -128,6 +129,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
   const [isStickerPickerOpen, setIsStickerPickerOpen] = useState(false);
   const [isStickerCreatorOpen, setIsStickerCreatorOpen] = useState(false);
   const [stickerRefreshKey, setStickerRefreshKey] = useState(0);
+  const [isContactProfileOpen, setIsContactProfileOpen] = useState(false);
 
   // Manejo de gestos hacia atrás / Back button nativo
   useBackHandler('direct-chat-zoom', !!zoomPhoto, () => setZoomPhoto(null), 40);
@@ -671,7 +673,12 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
             <ArrowLeft className="w-4 h-4" />
           </button>
           
-          <div className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsContactProfileOpen(true)}
+            title={`Ver perfil de ${contact.name}`}
+            className="relative shrink-0 cursor-pointer active:scale-95 transition-transform"
+          >
             <img
               src={contact.avatar}
               alt={contact.name}
@@ -681,7 +688,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
               }}
             />
             <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border border-slate-900" />
-          </div>
+          </button>
 
           <div className="min-w-0 flex-1 text-left">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -1229,6 +1236,13 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
           </div>
         </div>
       )}
+
+      {/* Modal de Perfil del Contacto al tocar su foto en el chat */}
+      <ContactProfileModal
+        contact={contact}
+        isOpen={isContactProfileOpen}
+        onClose={() => setIsContactProfileOpen(false)}
+      />
     </div>
   );
 };

@@ -69,7 +69,7 @@ export const RadarBurbujasModal: React.FC<RadarBurbujasModalProps> = ({
               allowWhatsAppBridge: !!p.allow_whatsapp_bridge,
               stories: [],
               distanceKm: distance,
-              city: p.city || 'Barquisimeto'
+              city: p.city || 'En tu cercanía'
             };
           })
         );
@@ -165,7 +165,7 @@ export const RadarBurbujasModal: React.FC<RadarBurbujasModalProps> = ({
               </h3>
               <p className="text-[11px] text-slate-400 flex items-center gap-1">
                 <MapPin className="w-3 h-3 text-pink-400" />
-                <span>Barquisimeto & Alrededores (Ordenado por proximidad)</span>
+                <span>En tu cercanía (Ordenado por proximidad)</span>
               </p>
             </div>
           </div>

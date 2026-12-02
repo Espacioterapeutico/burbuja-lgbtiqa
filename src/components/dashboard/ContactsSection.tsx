@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { Contact, BubbleConnectionRequest } from '../../types';
 import { StatusBadge, getStatusConfig } from '../StatusBadge';
+import { ContactProfileModal } from '../ContactProfileModal';
 import { BlockedDossiersSection } from './BlockedDossiersSection';
 import { SoapBubble } from '../SoapBubble';
 import { useBackHandler } from '../../utils/navigationManager';
@@ -68,6 +69,7 @@ export const ContactsSection: React.FC<ContactsSectionProps> = ({
   const [selectedBlockReason, setSelectedBlockReason] = useState(BLOCK_REASONS[0]);
   const [customBlockReason, setCustomBlockReason] = useState('');
   const [actionMenuContact, setActionMenuContact] = useState<Contact | null>(null);
+  const [profilePreviewContact, setProfilePreviewContact] = useState<Contact | null>(null);
 
   useBackHandler('contacts-action-menu', !!actionMenuContact, () => setActionMenuContact(null), 30);
   useBackHandler('contacts-delete-confirm', !!contactToDelete, () => setContactToDelete(null), 35);
@@ -284,15 +286,15 @@ export const ContactsSection: React.FC<ContactsSectionProps> = ({
               title="Toca para chatear • Mantén presionado para ver opciones"
             >
               <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                {/* Avatar / Historia */}
-                <div
+                {/* Avatar (al tocar muestra el perfil del contacto) */}
+                <button
+                  type="button"
                   onClick={(e) => {
-                    if (hasStory) {
-                      e.stopPropagation();
-                      onViewStory(contact);
-                    }
+                    e.stopPropagation();
+                    setProfilePreviewContact(contact);
                   }}
-                  className={`relative shrink-0 ${hasStory ? 'cursor-pointer' : ''}`}
+                  title={`Ver perfil de ${contact.name}`}
+                  className="relative shrink-0 cursor-pointer transition-transform active:scale-95"
                 >
                   <img
                     src={contact.avatar}
@@ -313,7 +315,7 @@ export const ContactsSection: React.FC<ContactsSectionProps> = ({
                       />
                     );
                   })()}
-                </div>
+                </button>
 
                 {/* Info del Contacto */}
                 <div className="min-w-0 flex-1">
@@ -809,6 +811,15 @@ export const ContactsSection: React.FC<ContactsSectionProps> = ({
         blockedContacts={blockedContacts}
         onToggleBlockContact={onToggleBlockContact}
         onOpenReport={onOpenReport}
+      />
+
+      {/* 7. Modal de Perfil del Contacto al tocar su miniatura */}
+      <ContactProfileModal
+        contact={profilePreviewContact}
+        isOpen={!!profilePreviewContact}
+        onClose={() => setProfilePreviewContact(null)}
+        onOpenChat={onOpenDirectChat}
+        onViewStory={onViewStory}
       />
     </div>
   );

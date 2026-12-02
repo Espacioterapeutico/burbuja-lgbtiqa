@@ -33,6 +33,7 @@ import type { PostType, VoiceEffect } from '../types';
 import { storageService } from '../services/storageService';
 import { applyVoiceEffect, VOICE_EFFECT_OPTIONS } from '../utils/voiceEffects';
 import { mediaContentService, type MusicSearchResult } from '../services/mediaContentService';
+import { compressVideoFile } from '../utils/videoCompressor';
 import { useBackHandler } from '../utils/navigationManager';
 import { TextBubbleFrame } from './TextBubbleFrame';
 
@@ -189,6 +190,12 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
   const [videoOverlayText, setVideoOverlayText] = useState('');
   const [videoOverlayImageFile, setVideoOverlayImageFile] = useState<File | null>(null);
   const [videoOverlayImagePreview, setVideoOverlayImagePreview] = useState<string | null>(null);
+  const [isCompressingVideo, setIsCompressingVideo] = useState(false);
+  const [videoCompressPct, setVideoCompressPct] = useState(0);
+
+  // Burbuja emergente que explota al deslizar para cambiar de modo (Foto / Video / Audio / Texto / Encuesta)
+  const [modeBubblePop, setModeBubblePop] = useState<{ label: string; key: number } | null>(null);
+  const modeSwipeStartXRef = useRef<number | null>(null);
   const videoPreviewRef = useRef<HTMLVideoElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const videoOverlayImgInputRef = useRef<HTMLInputElement | null>(null);
@@ -598,17 +605,32 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
   };
 
   // --- VIDEO HANDLERS ---
-  const handleSelectVideoFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleSelectVideoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    if (file.size > 25 * 1024 * 1024) {
-      setErrorMsg('El video supera los 25 MB. Elige un clip corto (máx. 45 seg).');
+    if (file.size > 150 * 1024 * 1024) {
+      setErrorMsg('El video supera los 150 MB. Elige un clip más corto (máx. 45 seg).');
       return;
     }
+
     setErrorMsg(null);
-    setVideoFile(file);
-    setVideoPreviewUrl(URL.createObjectURL(file));
-    e.target.value = '';
+    let finalFile = file;
+
+    // Comprimir automáticamente si pesa más de 10 MB para mantener buena calidad y bajar peso
+    if (file.size > 10 * 1024 * 1024) {
+      setIsCompressingVideo(true);
+      setVideoCompressPct(5);
+      try {
+        finalFile = await compressVideoFile(file, (pct) => setVideoCompressPct(pct));
+      } finally {
+        setIsCompressingVideo(false);
+        setVideoCompressPct(0);
+      }
+    }
+
+    setVideoFile(finalFile);
+    setVideoPreviewUrl(URL.createObjectURL(finalFile));
   };
 
   const handleSelectVideoOverlayImage = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -970,37 +992,6 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
           )}
         </div>
 
-        {/* Selector de Modos (solo en Paso 1) */}
-        {step === 'edit' && (
-          <div
-            className="studio-toolbar px-3 py-2 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800/70 flex items-center justify-around gap-1.5 shrink-0 overflow-x-auto no-scrollbar z-20"
-          >
-            {modes.map((m) => {
-              const active = mode === m.id;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => {
-                    stopAllStreams();
-                    setMode(m.id);
-                    setActiveTool('none');
-                    setErrorMsg(null);
-                  }}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer shrink-0 border ${
-                    active
-                      ? 'keep-white bg-gradient-to-r from-pink-600 to-purple-600 border-pink-400/60 text-white shadow'
-                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  {m.icon}
-                  <span>{m.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
         {errorMsg && (
           <div className="mx-3 mt-2 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/90 border border-rose-200 dark:border-rose-500/50 text-rose-700 dark:text-rose-200 text-xs font-bold shrink-0">
             ⚠️ {errorMsg}
@@ -1008,8 +999,121 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
         )}
 
         {/* ==================== PASO 1: ESTUDIO DE EDICIÓN ==================== */}
-        {step === 'edit' && (
-          <div className="studio-surface flex-1 relative flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950">
+        {step === 'edit' && (() => {
+          const hasLoadedMedia =
+            (mode === 'image' && !!rawImageUrl) ||
+            (mode === 'video' && !!videoPreviewUrl) ||
+            (mode === 'audio' && !!processedAudioUrl) ||
+            isCameraOpen;
+
+          const triggerModeSwitch = (targetMode: PostType) => {
+            const meta = modes.find((m) => m.id === targetMode);
+            stopAllStreams();
+            setMode(targetMode);
+            setActiveTool('none');
+            setErrorMsg(null);
+            if (meta) {
+              setModeBubblePop({ label: meta.label, key: Date.now() });
+              window.setTimeout(() => {
+                setModeBubblePop((curr) => (curr && curr.label === meta.label ? null : curr));
+              }, 950);
+            }
+          };
+
+          const handleModeTouchStart = (clientX: number) => {
+            if (hasLoadedMedia) return;
+            modeSwipeStartXRef.current = clientX;
+          };
+
+          const handleModeTouchEnd = (clientX: number) => {
+            if (hasLoadedMedia || modeSwipeStartXRef.current === null) return;
+            const dx = clientX - modeSwipeStartXRef.current;
+            modeSwipeStartXRef.current = null;
+            if (Math.abs(dx) < 42) return;
+            const currentIdx = modes.findIndex((m) => m.id === mode);
+            if (currentIdx === -1) return;
+            const nextIdx = dx < 0
+              ? (currentIdx + 1) % modes.length
+              : (currentIdx - 1 + modes.length) % modes.length;
+            triggerModeSwitch(modes[nextIdx].id);
+          };
+
+          return (
+          <div
+            className="studio-surface flex-1 relative flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950"
+            onTouchStart={(e) => handleModeTouchStart(e.touches[0].clientX)}
+            onTouchEnd={(e) => handleModeTouchEnd(e.changedTouches[0].clientX)}
+          >
+            {/* Burbuja iridiscente que explota al deslizar entre modos */}
+            {modeBubblePop && (
+              <div
+                key={modeBubblePop.key}
+                className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center"
+              >
+                <div
+                  className="animate-bubble-mode-pop px-7 py-5 rounded-full border-2 border-sky-300/90 shadow-2xl flex flex-col items-center justify-center gap-1"
+                  style={{
+                    background:
+                      'radial-gradient(circle at 30% 25%, rgba(255,255,255,0.95) 0%, rgba(186,230,253,0.9) 45%, rgba(192,132,252,0.85) 85%, rgba(236,72,153,0.85) 100%)',
+                    boxShadow: '0 12px 40px rgba(56, 189, 248, 0.45), inset 0 2px 12px rgba(255,255,255,0.9)',
+                  }}
+                >
+                  <span className="text-2xl leading-none">🫧</span>
+                  <span className="text-sm font-black tracking-wide text-slate-900">
+                    {modeBubblePop.label}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Overlay de compresión automática de video */}
+            {isCompressingVideo && (
+              <div className="absolute inset-0 z-40 bg-white/90 dark:bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center gap-3 p-6 text-center">
+                <Loader2 className="w-10 h-10 text-purple-600 animate-spin" />
+                <p className="text-sm font-black text-slate-900 dark:text-white">
+                  Optimizando y comprimiendo video... {videoCompressPct}%
+                </p>
+                <div className="w-56 h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-pink-500 via-purple-500 to-cyan-500 transition-all duration-200"
+                    style={{ width: `${Math.max(8, videoCompressPct)}%` }}
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Manteniendo buena calidad con menor peso para subir más rápido.
+                </p>
+              </div>
+            )}
+
+            {/* Indicador sutil inferior para deslizar entre modos (solo cuando no hay archivo cargado) */}
+            {!hasLoadedMedia && (
+              <div className="absolute bottom-3 inset-x-0 z-30 flex flex-col items-center gap-1.5 pointer-events-auto">
+                <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 shadow-sm backdrop-blur-md">
+                  {modes.map((m) => {
+                    const active = mode === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => triggerModeSwitch(m.id)}
+                        className={`transition-all rounded-full cursor-pointer ${
+                          active
+                            ? 'px-2.5 py-0.5 text-[10px] font-black keep-white bg-gradient-to-r from-pink-500 to-purple-600 text-white'
+                            : 'w-2 h-2 bg-slate-300 dark:bg-slate-600 hover:bg-purple-400'
+                        }`}
+                        title={m.label}
+                      >
+                        {active ? m.label : ''}
+                      </button>
+                    );
+                  })}
+                </div>
+                <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">
+                  ← Desliza para cambiar de modo →
+                </span>
+              </div>
+            )}
+
             {/* Inputs ocultos */}
             <input ref={photoInputRef} type="file" accept="image/*" multiple className="hidden" onChange={handleSelectPhotoFile} />
             <input ref={videoInputRef} type="file" accept="video/*" className="hidden" onChange={handleSelectVideoFile} />
@@ -1275,7 +1379,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                   <div className="space-y-1">
                     <p className="text-base font-black text-slate-900 dark:text-white">Sube o graba un video</p>
                     <p className="text-xs max-w-xs text-slate-500 dark:text-slate-400">
-                      Desliza para filtros, recorta duración, añade texto, imagen encima y música (máx. 25 MB).
+                      Desliza para filtros, recorta duración, añade texto, imagen encima y música (compresión automática).
                     </p>
                   </div>
                   <div className="flex gap-3 w-full max-w-xs">
@@ -1865,7 +1969,8 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
 
         {/* ==================== PASO 2: DETALLES (TÍTULO, DESCRIPCIÓN Y PUBLICAR) ==================== */}
         {step === 'details' && (

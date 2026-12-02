@@ -2079,17 +2079,6 @@ export function App() {
         if (error) console.warn('Supabase insert connection request error:', error);
       });
 
-    // Notificación push en segundo plano al usuario destinatario
-    pushNotificationService.sendBackgroundPush({
-      targetPins: [cleanTargetPin],
-      excludePin: currentUser.pin,
-      title: `🫧 ${newReq.fromUserName} quiere conectar su burbuja`,
-      body: newReq.introMessage,
-      type: 'connection_request',
-      tag: `req-${cleanTargetPin}`,
-      senderPin: newReq.fromUserPin,
-    });
-
     // 2. Persistir en localStorage bajo múltiples claves para garantizar recepción inmediata
     try {
       const keys = [

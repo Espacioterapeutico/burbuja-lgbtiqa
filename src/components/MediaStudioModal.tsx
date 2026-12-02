@@ -906,15 +906,13 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
   ];
 
   return (
-    <div className="studio-dark-canvas fixed inset-0 z-[80] flex items-center justify-center bg-black/95 backdrop-blur-xl animate-in fade-in duration-200 sm:p-4">
+    <div className="studio-dark-canvas fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/50 dark:bg-black/90 backdrop-blur-md animate-in fade-in duration-200 sm:p-4">
       <div
-        className="relative w-full max-w-md h-[100dvh] sm:h-[90vh] sm:max-h-[780px] sm:rounded-3xl bg-slate-950 border-0 sm:border sm:border-slate-800 flex flex-col overflow-hidden shadow-2xl"
-        style={{ backgroundColor: '#020617', color: '#ffffff' }}
+        className="studio-shell relative w-full max-w-md h-[100dvh] sm:h-[90vh] sm:max-h-[780px] sm:rounded-3xl bg-white dark:bg-slate-950 text-slate-900 dark:text-white border-0 sm:border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden shadow-2xl"
       >
         {/* ==================== HEADER SIEMPRE VISIBLE (CON SIGUIENTE / PUBLICAR) ==================== */}
         <div
-          className="px-3.5 py-3 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0 z-30"
-          style={{ backgroundColor: '#0f172a' }}
+          className="studio-header px-3.5 py-3 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 z-30"
         >
           <div className="flex items-center gap-2 min-w-0">
             <button
@@ -927,21 +925,20 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                   onClose();
                 }
               }}
-              className="p-2 rounded-full bg-slate-800 hover:bg-slate-700 transition-colors cursor-pointer shrink-0"
-              style={{ color: '#ffffff' }}
+              className="p-2 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-white transition-colors cursor-pointer shrink-0"
               title={step === 'details' ? 'Volver a editar' : 'Cerrar'}
             >
               {step === 'details' ? <ArrowLeft className="w-4 h-4" /> : <X className="w-4 h-4" />}
             </button>
             <div className="min-w-0">
-              <h3 className="text-sm font-black truncate" style={{ color: '#ffffff' }}>
+              <h3 className="text-sm font-black truncate text-slate-900 dark:text-white">
                 {step === 'details'
                   ? 'Detalles y Publicar'
                   : target === 'story'
                   ? 'Nueva Historia (24h)'
                   : communityName || 'Nueva Publicación'}
               </h3>
-              <p className="text-[10px] truncate" style={{ color: '#94a3b8' }}>
+              <p className="text-[10px] truncate text-slate-500 dark:text-slate-400">
                 {step === 'details'
                   ? 'Paso 2 de 2 • Agrega título y descripción'
                   : 'Paso 1 de 2 • Edita tu contenido'}
@@ -955,8 +952,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
               type="button"
               disabled={!canProceedToDetails}
               onClick={handleGoToDetails}
-              className="px-4 py-2 rounded-full bg-gradient-to-r from-pink-600 to-purple-600 disabled:opacity-35 text-xs font-black flex items-center gap-1 shadow-lg active:scale-95 transition-all cursor-pointer shrink-0"
-              style={{ color: '#ffffff' }}
+              className="keep-white px-4 py-2 rounded-full bg-gradient-to-r from-pink-600 to-purple-600 disabled:opacity-40 text-white text-xs font-black flex items-center gap-1 shadow-lg active:scale-95 transition-all cursor-pointer shrink-0"
             >
               <span>Siguiente</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -966,8 +962,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
               type="button"
               disabled={isPublishing}
               onClick={handleFinalPublish}
-              className="px-4 py-2 rounded-full bg-gradient-to-r from-pink-600 via-purple-600 to-cyan-600 disabled:opacity-50 text-xs font-black flex items-center gap-1.5 shadow-lg active:scale-95 transition-all cursor-pointer shrink-0"
-              style={{ color: '#ffffff' }}
+              className="keep-white px-4 py-2 rounded-full bg-gradient-to-r from-pink-600 via-purple-600 to-cyan-600 disabled:opacity-50 text-white text-xs font-black flex items-center gap-1.5 shadow-lg active:scale-95 transition-all cursor-pointer shrink-0"
             >
               {isPublishing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
               <span>{isPublishing ? 'Subiendo...' : 'Publicar'}</span>
@@ -978,8 +973,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
         {/* Selector de Modos (solo en Paso 1) */}
         {step === 'edit' && (
           <div
-            className="px-3 py-2 border-b border-slate-800/70 flex items-center justify-around gap-1 shrink-0 overflow-x-auto no-scrollbar z-20"
-            style={{ backgroundColor: '#020617' }}
+            className="studio-toolbar px-3 py-2 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800/70 flex items-center justify-around gap-1.5 shrink-0 overflow-x-auto no-scrollbar z-20"
           >
             {modes.map((m) => {
               const active = mode === m.id;
@@ -995,10 +989,9 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                   }}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer shrink-0 border ${
                     active
-                      ? 'bg-gradient-to-r from-pink-600 to-purple-600 border-pink-400/60 shadow'
-                      : 'bg-slate-900 border-slate-800'
+                      ? 'keep-white bg-gradient-to-r from-pink-600 to-purple-600 border-pink-400/60 text-white shadow'
+                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
                   }`}
-                  style={{ color: active ? '#ffffff' : '#cbd5e1' }}
                 >
                   {m.icon}
                   <span>{m.label}</span>
@@ -1009,14 +1002,14 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
         )}
 
         {errorMsg && (
-          <div className="mx-3 mt-2 p-2.5 rounded-xl bg-rose-950/90 border border-rose-500/50 text-xs font-bold shrink-0" style={{ color: '#fecdd3' }}>
+          <div className="mx-3 mt-2 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/90 border border-rose-200 dark:border-rose-500/50 text-rose-700 dark:text-rose-200 text-xs font-bold shrink-0">
             ⚠️ {errorMsg}
           </div>
         )}
 
-        {/* ==================== PASO 1: ESTUDIO DE EDICIÓN FULL-SCREEN (TIKTOK / IG) ==================== */}
+        {/* ==================== PASO 1: ESTUDIO DE EDICIÓN ==================== */}
         {step === 'edit' && (
-          <div className="flex-1 relative flex flex-col overflow-hidden bg-black">
+          <div className="studio-surface flex-1 relative flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950">
             {/* Inputs ocultos */}
             <input ref={photoInputRef} type="file" accept="image/*" multiple className="hidden" onChange={handleSelectPhotoFile} />
             <input ref={videoInputRef} type="file" accept="video/*" className="hidden" onChange={handleSelectVideoFile} />
@@ -1084,13 +1077,13 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
             {/* 1. EDITOR DE FOTO ESTILO IG/TIKTOK (SWIPE PARA FILTROS + BARRA LATERAL) */}
             {mode === 'image' && !isCameraOpen && (
               !rawImageUrl ? (
-                <div className="flex-1 flex flex-col items-center justify-center gap-5 p-6 text-center bg-slate-950">
-                  <div className="w-20 h-20 rounded-full bg-pink-500/15 border border-pink-500/40 flex items-center justify-center">
-                    <Camera className="w-9 h-9 text-pink-400" />
+                <div className="studio-surface flex-1 flex flex-col items-center justify-center gap-5 p-6 text-center bg-slate-50 dark:bg-slate-950">
+                  <div className="w-20 h-20 rounded-full bg-pink-100 dark:bg-pink-500/15 border border-pink-300 dark:border-pink-500/40 flex items-center justify-center">
+                    <Camera className="w-9 h-9 text-pink-500 dark:text-pink-400" />
                   </div>
                   <div className="space-y-1">
-                    <p className="text-base font-black" style={{ color: '#ffffff' }}>Sube 1 o hasta 10 fotos</p>
-                    <p className="text-xs max-w-xs" style={{ color: '#94a3b8' }}>
+                    <p className="text-base font-black text-slate-900 dark:text-white">Sube 1 o hasta 10 fotos</p>
+                    <p className="text-xs max-w-xs text-slate-500 dark:text-slate-400">
                       Crea una foto o un carrusel (máx. 10), desliza para cambiar filtros, añade texto, stickers o difumina zonas privadas.
                     </p>
                   </div>
@@ -1098,20 +1091,18 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                     <button
                       type="button"
                       onClick={() => photoInputRef.current?.click()}
-                      className="flex-1 py-3 px-4 rounded-2xl bg-slate-800 hover:bg-slate-700 text-xs font-black flex items-center justify-center gap-2 border border-slate-700 cursor-pointer"
-                      style={{ color: '#ffffff' }}
+                      className="flex-1 py-3 px-4 rounded-2xl bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-white text-xs font-black flex items-center justify-center gap-2 border border-slate-200 dark:border-slate-700 shadow-sm cursor-pointer"
                     >
-                      <Upload className="w-4 h-4 text-cyan-400" />
-                      Galería
+                      <Upload className="w-4 h-4 text-cyan-500 dark:text-cyan-400" />
+                      <span>Galería</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => startCamera('environment')}
-                      className="flex-1 py-3 px-4 rounded-2xl bg-gradient-to-r from-pink-600 to-purple-600 text-xs font-black flex items-center justify-center gap-2 shadow-lg cursor-pointer"
-                      style={{ color: '#ffffff' }}
+                      className="keep-white flex-1 py-3 px-4 rounded-2xl bg-gradient-to-r from-pink-600 to-purple-600 text-white text-xs font-black flex items-center justify-center gap-2 shadow-lg cursor-pointer"
                     >
                       <Camera className="w-4 h-4" />
-                      Cámara
+                      <span>Cámara</span>
                     </button>
                   </div>
                 </div>
@@ -1277,13 +1268,13 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
             {/* 2. EDITOR DE VIDEO ESTILO TIKTOK / IG (SWIPE PARA FILTROS + BARRA LATERAL) */}
             {mode === 'video' && !isCameraOpen && (
               !videoPreviewUrl ? (
-                <div className="flex-1 flex flex-col items-center justify-center gap-5 p-6 text-center bg-slate-950">
-                  <div className="w-20 h-20 rounded-full bg-purple-500/15 border border-purple-500/40 flex items-center justify-center">
-                    <Video className="w-9 h-9 text-purple-400" />
+                <div className="studio-surface flex-1 flex flex-col items-center justify-center gap-5 p-6 text-center bg-slate-50 dark:bg-slate-950">
+                  <div className="w-20 h-20 rounded-full bg-purple-100 dark:bg-purple-500/15 border border-purple-300 dark:border-purple-500/40 flex items-center justify-center">
+                    <Video className="w-9 h-9 text-purple-600 dark:text-purple-400" />
                   </div>
                   <div className="space-y-1">
-                    <p className="text-base font-black" style={{ color: '#ffffff' }}>Sube o graba un video</p>
-                    <p className="text-xs max-w-xs" style={{ color: '#94a3b8' }}>
+                    <p className="text-base font-black text-slate-900 dark:text-white">Sube o graba un video</p>
+                    <p className="text-xs max-w-xs text-slate-500 dark:text-slate-400">
                       Desliza para filtros, recorta duración, añade texto, imagen encima y música (máx. 25 MB).
                     </p>
                   </div>
@@ -1291,20 +1282,18 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                     <button
                       type="button"
                       onClick={() => videoInputRef.current?.click()}
-                      className="flex-1 py-3 px-4 rounded-2xl bg-slate-800 hover:bg-slate-700 text-xs font-black flex items-center justify-center gap-2 border border-slate-700 cursor-pointer"
-                      style={{ color: '#ffffff' }}
+                      className="flex-1 py-3 px-4 rounded-2xl bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-white text-xs font-black flex items-center justify-center gap-2 border border-slate-200 dark:border-slate-700 shadow-sm cursor-pointer"
                     >
-                      <Upload className="w-4 h-4 text-cyan-400" />
-                      Galería
+                      <Upload className="w-4 h-4 text-cyan-500 dark:text-cyan-400" />
+                      <span>Galería</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => startCamera('environment')}
-                      className="flex-1 py-3 px-4 rounded-2xl bg-gradient-to-r from-pink-600 to-purple-600 text-xs font-black flex items-center justify-center gap-2 shadow-lg cursor-pointer"
-                      style={{ color: '#ffffff' }}
+                      className="keep-white flex-1 py-3 px-4 rounded-2xl bg-gradient-to-r from-pink-600 to-purple-600 text-white text-xs font-black flex items-center justify-center gap-2 shadow-lg cursor-pointer"
                     >
                       <Video className="w-4 h-4" />
-                      Grabar
+                      <span>Grabar</span>
                     </button>
                   </div>
                 </div>
@@ -1880,27 +1869,27 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
 
         {/* ==================== PASO 2: DETALLES (TÍTULO, DESCRIPCIÓN Y PUBLICAR) ==================== */}
         {step === 'details' && (
-          <div className="flex-1 overflow-y-auto p-4 space-y-4" style={{ backgroundColor: '#020617' }}>
+          <div className="studio-surface flex-1 overflow-y-auto p-4 space-y-4 bg-slate-50 dark:bg-slate-950">
             {/* Resumen con Miniatura + Título */}
-            <div className="flex gap-3 items-start p-3 rounded-2xl bg-slate-900 border border-slate-800">
-              <div className="w-20 h-24 rounded-xl overflow-hidden bg-black border border-slate-700 shrink-0 flex items-center justify-center">
+            <div className="flex gap-3 items-start p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+              <div className="w-20 h-24 rounded-xl overflow-hidden bg-slate-100 dark:bg-black border border-slate-200 dark:border-slate-700 shrink-0 flex items-center justify-center">
                 {mode === 'image' && bakedPreviewDataUrl ? (
                   <img src={bakedPreviewDataUrl} alt="Preview" className="w-full h-full object-cover" />
                 ) : mode === 'video' && videoPreviewUrl ? (
                   <video src={videoPreviewUrl} style={{ filter: selectedFilter.css }} muted className="w-full h-full object-cover" />
                 ) : mode === 'audio' ? (
-                  <div className="w-full h-full flex items-center justify-center" style={{ background: audioBg }}>
-                    <Mic className="w-7 h-7" style={{ color: '#ffffff' }} />
+                  <div className="w-full h-full flex items-center justify-center keep-white" style={{ background: audioBg }}>
+                    <Mic className="w-7 h-7" />
                   </div>
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center p-1 text-center" style={{ background: mode === 'poll' ? pollBg : textBg }}>
-                    <Sparkles className="w-6 h-6" style={{ color: '#ffffff' }} />
+                  <div className="w-full h-full flex items-center justify-center p-1 text-center keep-white" style={{ background: mode === 'poll' ? pollBg : textBg }}>
+                    <Sparkles className="w-6 h-6" />
                   </div>
                 )}
               </div>
 
               <div className="flex-1 space-y-2 min-w-0">
-                <label className="text-[10px] font-bold uppercase tracking-wider block" style={{ color: '#94a3b8' }}>
+                <label className="text-[10px] font-bold uppercase tracking-wider block text-slate-500 dark:text-slate-400">
                   Título (opcional)
                 </label>
                 <input
@@ -1908,15 +1897,14 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                   value={postTitle}
                   onChange={(e) => setPostTitle(e.target.value)}
                   placeholder="Ej: Mi tarde en la Burbuja..."
-                  className="w-full px-3 py-2 rounded-xl text-xs font-bold focus:outline-none"
-                  style={{ backgroundColor: '#020617', color: '#ffffff', border: '1px solid #334155' }}
+                  className="w-full px-3 py-2 rounded-xl text-xs font-bold bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border border-slate-300 dark:border-slate-700 focus:border-pink-500 focus:outline-none"
                 />
               </div>
             </div>
 
             {/* Descripción / Caption */}
             <div className="space-y-1.5">
-              <label className="text-xs font-bold block" style={{ color: '#e2e8f0' }}>
+              <label className="text-xs font-bold block text-slate-700 dark:text-slate-200">
                 Descripción y #hashtags
               </label>
               <textarea
@@ -1924,19 +1912,18 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                 onChange={(e) => setCaption(e.target.value)}
                 placeholder="Cuenta algo sobre esta publicación, agrega #hashtags..."
                 rows={4}
-                className="w-full px-3.5 py-2.5 rounded-2xl text-xs resize-none focus:outline-none"
-                style={{ backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #334155' }}
+                className="w-full px-3.5 py-2.5 rounded-2xl text-xs resize-none bg-white dark:bg-slate-900 text-slate-900 dark:text-white border border-slate-300 dark:border-slate-700 focus:border-pink-500 focus:outline-none"
               />
             </div>
 
             {/* Opciones de Seguridad */}
             {(mode === 'image' || mode === 'video') && (
-              <label className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-900 border border-slate-800 cursor-pointer">
+              <label className="flex items-center justify-between p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 cursor-pointer shadow-sm">
                 <div className="flex items-center gap-2.5">
-                  <EyeOff className="w-4 h-4 text-amber-400 shrink-0" />
+                  <EyeOff className="w-4 h-4 text-amber-500 shrink-0" />
                   <div>
-                    <p className="text-xs font-bold" style={{ color: '#ffffff' }}>Contenido sensible</p>
-                    <p className="text-[10px]" style={{ color: '#94a3b8' }}>Se difumina hasta que el usuario toque para verlo</p>
+                    <p className="text-xs font-bold text-slate-900 dark:text-white">Contenido sensible</p>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">Se difumina hasta que el usuario toque para verlo</p>
                   </div>
                 </div>
                 <input
@@ -1949,10 +1936,10 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
             )}
 
             {target === 'story' && isAdmin && (
-              <label className="flex items-center justify-between p-3.5 rounded-2xl bg-pink-950/40 border border-pink-500/40 cursor-pointer">
+              <label className="flex items-center justify-between p-3.5 rounded-2xl bg-pink-50 dark:bg-pink-950/40 border border-pink-200 dark:border-pink-500/40 cursor-pointer">
                 <div>
-                  <p className="text-xs font-bold" style={{ color: '#f9a8d4' }}>📢 Publicar como Historia Oficial</p>
-                  <p className="text-[10px]" style={{ color: '#cbd5e1' }}>Visible para toda la comunidad Burbuja LGBTIQA+</p>
+                  <p className="text-xs font-bold text-pink-700 dark:text-pink-300">📢 Publicar como Historia Oficial</p>
+                  <p className="text-[10px] text-pink-600/80 dark:text-slate-300">Visible para toda la comunidad Burbuja LGBTIQA+</p>
                 </div>
                 <input
                   type="checkbox"

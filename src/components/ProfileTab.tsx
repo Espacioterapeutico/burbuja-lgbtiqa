@@ -832,22 +832,22 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
         <button
           type="button"
           onClick={() => setIsApkModalOpen(true)}
-          className="w-full py-3 px-3.5 rounded-2xl bg-emerald-950/40 hover:bg-emerald-900/40 border border-emerald-500/50 text-emerald-300 text-xs font-bold flex items-center justify-between transition-all active:scale-95 shadow-sm group"
+          className="w-full py-3 px-3.5 rounded-2xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/40 border border-emerald-300 dark:border-emerald-500/50 text-emerald-800 dark:text-emerald-300 text-xs font-bold flex items-center justify-between transition-all active:scale-95 shadow-sm group"
         >
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+            <div className="w-8 h-8 rounded-xl bg-emerald-500/15 dark:bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
               <Smartphone className="w-4 h-4" />
             </div>
             <div className="text-left">
-              <span className="font-extrabold text-emerald-200 block text-xs">
+              <span className="font-extrabold text-emerald-900 dark:text-emerald-200 block text-xs">
                 Descargar Burbuja LGBTIQ+ v1.0.0
               </span>
-              <span className="text-[10px] text-emerald-400/80 block">
+              <span className="text-[10px] text-emerald-700 dark:text-emerald-400/80 block">
                 Instalador oficial para Android (.APK)
               </span>
             </div>
           </div>
-          <span className="text-[10px] px-2.5 py-1 rounded-full bg-emerald-500 text-slate-950 font-black uppercase tracking-wider shadow-sm flex items-center gap-1 animate-pulse">
+          <span className="text-[10px] px-2.5 py-1 rounded-full bg-emerald-500 text-white dark:text-slate-950 font-black uppercase tracking-wider shadow-sm flex items-center gap-1 animate-pulse shrink-0">
             <Sparkles className="w-3 h-3" />
             <span>Nueva actualización</span>
           </span>
@@ -857,25 +857,25 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
         <div className="space-y-1.5">
           <button
             type="button"
-            disabled={isPushLoading || pushPermission === 'unsupported'}
+            disabled={isPushLoading}
             onClick={handleTogglePushNotifications}
-            className={`w-full py-2.5 px-3 rounded-2xl border text-xs font-bold flex items-center justify-between transition-all active:scale-95 shadow-sm disabled:opacity-60 ${
+            className={`w-full py-2.5 px-3 rounded-2xl border text-xs font-bold flex items-center justify-between gap-2 transition-all active:scale-95 shadow-sm disabled:opacity-60 ${
               isPushActive
-                ? 'bg-purple-950/40 border-purple-500/50 text-purple-200'
-                : 'bg-slate-100 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                ? 'bg-purple-50 dark:bg-purple-950/40 border-purple-300 dark:border-purple-500/50 text-purple-900 dark:text-purple-200'
+                : 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-300'
             }`}
           >
-            <div className="flex items-center gap-2 text-left">
+            <div className="flex items-center gap-2 text-left min-w-0">
               {isPushActive ? (
-                <Bell className="w-4 h-4 text-purple-400 shrink-0" />
+                <Bell className="w-4 h-4 text-purple-500 dark:text-purple-400 shrink-0" />
               ) : (
                 <BellOff className="w-4 h-4 text-slate-400 shrink-0" />
               )}
-              <div>
+              <div className="min-w-0">
                 <span className="block">Notificaciones en Segundo Plano (FCM)</span>
-                <span className="text-[10px] font-normal opacity-80 block">
+                <span className="text-[10px] font-normal text-slate-500 dark:text-slate-400 block leading-snug">
                   {pushPermission === 'unsupported'
-                    ? 'Requiere navegador compatible con HTTPS'
+                    ? 'Toca para ver cómo activarlas en tu dispositivo'
                     : pushPermission === 'denied'
                     ? 'Bloqueadas en el navegador (revisa permisos)'
                     : isPushActive
@@ -887,10 +887,10 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
             <span
               className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold shrink-0 ${
                 isPushActive
-                  ? 'bg-purple-500/25 text-purple-300 border border-purple-400/40'
+                  ? 'bg-purple-500/20 text-purple-700 dark:text-purple-300 border border-purple-400/40'
                   : pushPermission === 'denied'
-                  ? 'bg-rose-500/20 text-rose-400'
-                  : 'bg-pink-500 text-white'
+                  ? 'bg-rose-500/20 text-rose-600 dark:text-rose-400'
+                  : 'bg-pink-500 text-white keep-white'
               }`}
             >
               {isPushLoading
@@ -899,11 +899,13 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 ? 'Activo'
                 : pushPermission === 'denied'
                 ? 'Bloqueado'
+                : pushPermission === 'unsupported'
+                ? 'Info'
                 : 'Activar'}
             </span>
           </button>
           {pushFeedback && (
-            <p className="text-[11px] px-2 text-purple-600 dark:text-purple-300 font-medium">
+            <p className="text-[11px] px-2 text-purple-700 dark:text-purple-300 font-medium leading-snug">
               {pushFeedback}
             </p>
           )}

@@ -47,6 +47,28 @@ export const pushNotificationService = {
     );
   },
 
+  getUnsupportedReason(): string {
+    if (typeof window === 'undefined') return 'Entorno sin navegador.';
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+    const isAndroid = /Android/i.test(ua);
+    const isWebView = /; wv\)/i.test(ua) || (isAndroid && !('Notification' in window));
+    const isIOS = /iPhone|iPad|iPod/i.test(ua);
+
+    if (!window.isSecureContext) {
+      return 'Debes abrir la app desde su enlace HTTPS (https://...) para activar notificaciones.';
+    }
+    if (isWebView) {
+      return 'Estás en el APK (WebView de Android), que no soporta Web Push. Abre la web en Chrome e instálala como app (PWA) para recibir notificaciones en segundo plano.';
+    }
+    if (isIOS && !('Notification' in window)) {
+      return 'En iPhone, toca Compartir → "Agregar a pantalla de inicio" y abre la app desde el ícono para activar notificaciones.';
+    }
+    if (!('Notification' in window) || !('serviceWorker' in navigator)) {
+      return 'Este navegador no soporta notificaciones push en segundo plano. Usa Chrome, Edge o Firefox.';
+    }
+    return 'Notificaciones push disponibles.';
+  },
+
   getPermissionState(): PushPermissionState {
     if (!this.isSupported()) return 'unsupported';
     return Notification.permission;
@@ -87,7 +109,7 @@ export const pushNotificationService = {
     if (!this.isSupported()) {
       return {
         ok: false,
-        reason: 'Tu navegador o contexto actual no soporta notificaciones push (requiere HTTPS).',
+        reason: this.getUnsupportedReason(),
       };
     }
 

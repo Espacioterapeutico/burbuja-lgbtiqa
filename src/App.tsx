@@ -438,25 +438,24 @@ export function App() {
     };
   }, []);
 
-  // Historias oficiales de Burbuja LGBTIQ (Visibles para toda la comunidad sin necesidad de agregarlo)
+  // Historias oficiales de Burbuja LGBTIQ (Solo historias reales activas en las últimas 24h)
   const [officialStories, setOfficialStories] = useState<StoryItem[]>(() => {
     try {
       const saved = localStorage.getItem('burbuja_official_stories');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return [
-      {
-        id: 'official-welcome-1',
-        mediaUrl: 'https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?auto=format&fit=crop&w=800&q=80',
-        caption: '🫧 ¡Bienvenidos a Burbuja LGBTIQA+! Espacio seguro y libre de discriminación para toda nuestra comunidad en Barquisimeto & Lara. 🌈💜',
-        timestamp: 'Oficial',
-        reactions: [
-          { emoji: '🫧', count: 32 },
-          { emoji: '💜', count: 48 },
-          { emoji: '🌈', count: 65 }
-        ]
+      if (saved) {
+        const parsed: StoryItem[] = JSON.parse(saved);
+        const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+        const activeOnly = parsed.filter(
+          (s) =>
+            s.id !== 'official-welcome-1' &&
+            !!s.createdAt &&
+            new Date(s.createdAt).getTime() > cutoff
+        );
+        localStorage.setItem('burbuja_official_stories', JSON.stringify(activeOnly));
+        return activeOnly;
       }
-    ];
+    } catch {}
+    return [];
   });
 
   const [officialUnreadCount, setOfficialUnreadCount] = useState(0);
@@ -1284,15 +1283,26 @@ export function App() {
       if (storiesByPin[myPinKey] && storiesByPin[myPinKey].length > 0) {
         setMyStories(storiesByPin[myPinKey]);
       }
-      if (storiesByPin[SUPERADMIN_PIN] && storiesByPin[SUPERADMIN_PIN].length > 0) {
-        setOfficialStories(prev => {
-          const merged = [...storiesByPin[SUPERADMIN_PIN]];
-          prev.forEach(s => {
-            if (!merged.some(x => x.id === s.id)) merged.push(s);
-          });
-          return merged;
+      const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+      const activeOfficialFromDb = (storiesByPin[SUPERADMIN_PIN] || []).filter(
+        (s) => s.id !== 'official-welcome-1' && (!s.createdAt || new Date(s.createdAt).getTime() > cutoff)
+      );
+      setOfficialStories(prev => {
+        const merged = [...activeOfficialFromDb];
+        prev.forEach(s => {
+          const isStillFresh =
+            s.id !== 'official-welcome-1' &&
+            !!s.createdAt &&
+            new Date(s.createdAt).getTime() > cutoff;
+          if (isStillFresh && !merged.some(x => x.id === s.id)) {
+            merged.push(s);
+          }
         });
-      }
+        try {
+          localStorage.setItem('burbuja_official_stories', JSON.stringify(merged));
+        } catch {}
+        return merged;
+      });
       setContacts(prev =>
         prev.map(c => {
           const k = (c.pin || '').toUpperCase().trim();

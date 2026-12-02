@@ -16,7 +16,8 @@ import {
   UserMinus,
   Eye,
   Bell,
-  BellOff
+  BellOff,
+  Sticker
 } from 'lucide-react';
 import type { Contact, UserProfile, ChatMessage } from '../types';
 import { playVoiceNoteAudio, stopVoiceNoteAudio, playZumpSound, triggerZumpVibration } from '../utils/sound';
@@ -24,6 +25,10 @@ import { authService, SUPERADMIN_PIN } from '../services/authService';
 import { pushNotificationService } from '../services/pushNotificationService';
 import { supabase } from '../lib/supabase';
 import { useBackHandler } from '../utils/navigationManager';
+import { stickerService, type LocalSticker } from '../services/stickerService';
+import { StickerPickerPanel } from './StickerPickerPanel';
+import { StickerCreatorModal } from './StickerCreatorModal';
+import { StickerMessageView } from './StickerMessageView';
 
 interface DirectChatModalProps {
   contact: Contact | null;
@@ -121,10 +126,14 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
   const [viewOncePhoto, setViewOncePhoto] = useState<{ id: string; url: string } | null>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isZumping, setIsZumping] = useState(false);
+  const [isStickerPickerOpen, setIsStickerPickerOpen] = useState(false);
+  const [isStickerCreatorOpen, setIsStickerCreatorOpen] = useState(false);
+  const [stickerRefreshKey, setStickerRefreshKey] = useState(0);
 
   // Manejo de gestos hacia atrás / Back button nativo
   useBackHandler('direct-chat-zoom', !!zoomPhoto, () => setZoomPhoto(null), 40);
   useBackHandler('direct-chat-view-once', !!viewOncePhoto, () => setViewOncePhoto(null), 40);
+  useBackHandler('direct-chat-stickers', isStickerPickerOpen, () => setIsStickerPickerOpen(false), 32);
   useBackHandler('direct-chat-menu', isMenuOpen, () => setIsMenuOpen(false), 30);
   useBackHandler('direct-chat-modal', isOpen, onClose, 20);
 
@@ -372,6 +381,70 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
         tag: `dm-${directChatId}`,
         senderPin: currentUser.pin,
       });
+    }
+  };
+
+  // Enviar Sticker (imagen o video 3-5s con/sin audio, alojado localmente por ID en IndexedDB)
+  const handleSendSticker = async (sticker: LocalSticker) => {
+    setIsStickerPickerOpen(false);
+    const isSendingAsAdmin = isAdmin && (currentUser.pin === SUPERADMIN_PIN || currentUser.name.includes('Fundador'));
+
+    const tempId = `dm-stk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const placeholderText = stickerService.encodeStickerMessage({
+      id: sticker.id,
+      kind: sticker.kind,
+      hasAudio: sticker.hasAudio,
+      trimStart: sticker.trimStart,
+      trimEnd: sticker.trimEnd,
+      remoteUrl: sticker.remoteUrl || 'local://pending'
+    });
+
+    const newMsg: ChatMessage = {
+      id: tempId,
+      communityId: directChatId,
+      senderName: isSendingAsAdmin ? 'Burbuja LGBTIQ' : currentUser.name,
+      senderAvatar: isSendingAsAdmin ? '/logo.svg' : currentUser.avatar,
+      senderPronouns: isSendingAsAdmin ? 'Oficial' : currentUser.pronouns,
+      text: placeholderText,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      deliveryStatus: 'sending'
+    };
+
+    setChatList(prev => {
+      const updated = [...prev, newMsg];
+      try {
+        localStorage.setItem(`burbuja_dm_${directChatId}`, JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+
+    try {
+      const remoteUrl = await stickerService.ensureRemoteUrl(sticker);
+      const finalEncoded = stickerService.encodeStickerMessage({
+        id: sticker.id,
+        kind: sticker.kind,
+        hasAudio: sticker.hasAudio,
+        trimStart: sticker.trimStart,
+        trimEnd: sticker.trimEnd,
+        remoteUrl
+      });
+
+      const { error } = await supabase.from('chat_messages').insert([{
+        id: tempId,
+        community_id: directChatId,
+        sender_name: newMsg.senderName,
+        sender_avatar: newMsg.senderAvatar,
+        sender_pronouns: newMsg.senderPronouns,
+        text: finalEncoded
+      }]);
+
+      setChatList(prev =>
+        prev.map(m => (m.id === tempId ? { ...m, text: finalEncoded, deliveryStatus: error ? 'failed' : 'sent' } : m))
+      );
+    } catch {
+      setChatList(prev =>
+        prev.map(m => (m.id === tempId ? { ...m, deliveryStatus: 'failed' } : m))
+      );
     }
   };
 
@@ -773,6 +846,38 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
 
           const isViewOnceMsg = !!msg.isViewOnce;
           const isAlreadyViewed = !!msg.isViewed || viewedOnceIds.includes(msg.id);
+          const stickerMeta = stickerService.parseStickerMessage(msg.text);
+
+          if (stickerMeta) {
+            return (
+              <div
+                key={msg.id}
+                className={`flex items-end gap-2 ${isMe ? 'justify-end' : 'justify-start'}`}
+              >
+                {!isMe && (
+                  <img
+                    src={msg.senderAvatar || contact.avatar}
+                    alt={msg.senderName}
+                    className="w-7 h-7 rounded-full object-cover border border-slate-700 mb-1 shrink-0"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = '/logo.svg';
+                    }}
+                  />
+                )}
+                <div className="flex flex-col items-end">
+                  <StickerMessageView
+                    meta={stickerMeta}
+                    isMe={Boolean(isMe)}
+                    onSavedToFavorites={() => setStickerRefreshKey(k => k + 1)}
+                  />
+                  <div className="text-[9px] flex items-center justify-end gap-1 mt-1 font-mono text-slate-400 px-1.5 py-0.5 rounded-full bg-slate-900/70">
+                    <span>{msg.timestamp}</span>
+                    {isMe && <MessageStatusBubble status={msg.deliveryStatus || 'delivered'} />}
+                  </div>
+                </div>
+              </div>
+            );
+          }
 
           return (
             <div
@@ -950,6 +1055,15 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
         </div>
       )}
 
+      {/* Bandeja de Stickers Locales (IndexedDB) */}
+      <StickerPickerPanel
+        isOpen={isStickerPickerOpen}
+        refreshKey={stickerRefreshKey}
+        onClose={() => setIsStickerPickerOpen(false)}
+        onOpenCreator={() => setIsStickerCreatorOpen(true)}
+        onSelectSticker={handleSendSticker}
+      />
+
       {/* Input / Barra de Envío */}
       <div className="p-3 bg-slate-900/90 border-t border-slate-800">
         <input
@@ -998,6 +1112,20 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
               <Zap className="w-4 h-4 fill-current" />
             </button>
 
+            {/* Botón Stickers */}
+            <button
+              type="button"
+              onClick={() => setIsStickerPickerOpen(prev => !prev)}
+              className={`p-2.5 rounded-xl transition-colors shrink-0 cursor-pointer ${
+                isStickerPickerOpen
+                  ? 'bg-pink-600 text-white'
+                  : 'bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white'
+              }`}
+              title="Stickers (Imagen y Video 3-5s)"
+            >
+              <Sticker className="w-4 h-4" />
+            </button>
+
             {/* Botón Foto */}
             <button
               type="button"
@@ -1039,6 +1167,16 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
           </form>
         )}
       </div>
+
+      {/* Modal Creador de Stickers (Imagen y Video 3-5s con o sin audio) */}
+      <StickerCreatorModal
+        isOpen={isStickerCreatorOpen}
+        onClose={() => setIsStickerCreatorOpen(false)}
+        onCreated={(created) => {
+          setStickerRefreshKey(k => k + 1);
+          handleSendSticker(created);
+        }}
+      />
 
       {/* Modal Zoom Foto Normal */}
       {zoomPhoto && (

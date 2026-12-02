@@ -785,6 +785,8 @@ export function App() {
                 unreadCount: 0,
                 lastMessage: m.text?.startsWith('[VIEW_ONCE]')
                   ? '① Foto para ver una sola vez'
+                  : m.text?.startsWith('[BURBUJA_STICKER]')
+                  ? '🫧 Sticker'
                   : (m.text || (m.image_url ? '📷 Foto' : m.audio_url ? '🎤 Nota de voz' : '')),
                 lastMessageTime: m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
               };

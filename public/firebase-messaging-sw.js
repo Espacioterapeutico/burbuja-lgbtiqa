@@ -31,11 +31,14 @@ messaging.onBackgroundMessage((payload) => {
   const badge = '/bubble-badge-96.png';
   const isZump = payload.data?.type === 'zump';
 
+  const uniqueTag =
+    payload.data?.tag || `burbuja-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
   const options = {
     body,
     icon,
     badge,
-    tag: payload.data?.tag || 'burbuja-notification',
+    tag: uniqueTag,
     renotify: true,
     vibrate: isZump ? [200, 100, 200, 100, 300] : [120, 60, 120],
     data: {

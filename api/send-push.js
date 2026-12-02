@@ -299,6 +299,7 @@ export default async function handler(req, res) {
 
     await Promise.all(
       tokens.map(async (token) => {
+        const uniqueTag = `${String(tag)}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         const fcmPayload = {
           message: {
             token,
@@ -312,7 +313,7 @@ export default async function handler(req, res) {
               type: String(type),
               url: String(url),
               icon: String(icon),
-              tag: String(tag),
+              tag: uniqueTag,
               communityId: String(communityId),
               senderPin: String(senderPin),
             },
@@ -323,7 +324,7 @@ export default async function handler(req, res) {
               notification: {
                 icon: String(icon),
                 badge: '/bubble-badge-96.png',
-                tag: String(tag),
+                tag: uniqueTag,
                 renotify: true,
               },
               fcm_options: {

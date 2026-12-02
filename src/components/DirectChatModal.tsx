@@ -1065,7 +1065,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
       />
 
       {/* Input / Barra de Envío */}
-      <div className="p-3 bg-slate-900/90 border-t border-slate-800">
+      <div className="px-2 py-2.5 sm:p-3 bg-slate-900/90 border-t border-slate-800">
         <input
           ref={photoInputRef}
           type="file"
@@ -1101,12 +1101,12 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSendMessage} className="flex items-center gap-1.5">
+          <form onSubmit={handleSendMessage} className="flex items-center gap-1 sm:gap-1.5 w-full min-w-0">
             {/* Botón Zumbido (Nudge Retro) */}
             <button
               type="button"
               onClick={handleSendZump}
-              className="p-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500 text-amber-400 hover:text-slate-950 border border-amber-500/40 transition-all active:scale-90 shrink-0"
+              className="p-2 sm:p-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500 text-amber-400 hover:text-slate-950 border border-amber-500/40 transition-all active:scale-90 shrink-0"
               title="¡Enviar Zumbido! ⚡"
             >
               <Zap className="w-4 h-4 fill-current" />
@@ -1116,7 +1116,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
             <button
               type="button"
               onClick={() => setIsStickerPickerOpen(prev => !prev)}
-              className={`p-2.5 rounded-xl transition-colors shrink-0 cursor-pointer ${
+              className={`p-2 sm:p-2.5 rounded-xl transition-colors shrink-0 cursor-pointer ${
                 isStickerPickerOpen
                   ? 'bg-pink-600 text-white'
                   : 'bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white'
@@ -1130,7 +1130,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
             <button
               type="button"
               onClick={() => photoInputRef.current?.click()}
-              className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors shrink-0"
+              className="p-2 sm:p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors shrink-0"
               title="Tomar o adjuntar foto"
             >
               <Camera className="w-4 h-4" />
@@ -1140,7 +1140,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
             <button
               type="button"
               onClick={handleStartVoice}
-              className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors shrink-0"
+              className="p-2 sm:p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors shrink-0"
               title="Grabar nota de voz"
             >
               <Mic className="w-4 h-4" />
@@ -1149,17 +1149,17 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
             {/* Input Texto */}
             <input
               type="text"
-              placeholder={`Mensaje privado para ${contact.name.split(' ')[0]}...`}
+              placeholder={`Mensaje para ${contact.name.split(' ')[0]}...`}
               value={inputMessage}
               onChange={(e) => setInputMessage(e.target.value)}
-              className="flex-1 bg-slate-950 border border-slate-800 focus:border-pink-500 rounded-xl px-3.5 py-2.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
+              className="flex-1 min-w-0 w-full bg-slate-950 border border-slate-800 focus:border-pink-500 rounded-xl px-2.5 sm:px-3.5 py-2 sm:py-2.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
             />
 
             {/* Botón Enviar */}
             <button
               type="submit"
               disabled={!inputMessage.trim() && !attachedPhoto}
-              className="p-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 disabled:opacity-40 text-white transition-transform active:scale-95 shadow shrink-0"
+              className="p-2 sm:p-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 disabled:opacity-40 text-white transition-transform active:scale-95 shadow shrink-0"
               title="Enviar mensaje"
             >
               <Send className="w-4 h-4" />

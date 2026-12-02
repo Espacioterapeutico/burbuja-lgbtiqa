@@ -43,17 +43,64 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
   const [reactedEmoji, setReactedEmoji] = useState<string | null>(null);
   const [isMuted, setIsMuted] = useState(false);
   const [revealedSensitive, setRevealedSensitive] = useState<Record<string, boolean>>({});
+  const [progress, setProgress] = useState(0);
   const musicRef = useRef<HTMLAudioElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const advancedForIdRef = useRef<string | null>(null);
 
   useBackHandler('story-viewer-modal', isOpen, onClose, 30);
 
   useEffect(() => {
     setStoryIndex(0);
     setRevealedSensitive({});
+    setProgress(0);
+    advancedForIdRef.current = null;
   }, [contact?.id, isOpen]);
 
   const stories = contact?.stories || [];
   const currentStory = stories[storyIndex] || stories[0];
+  const currentStoryType = currentStory
+    ? currentStory.type || (currentStory.videoUrl ? 'video' : currentStory.audioUrl ? 'audio' : currentStory.mediaUrl ? 'image' : 'text')
+    : 'image';
+  const currentIsBlurred = currentStory ? !!currentStory.isSensitive && !revealedSensitive[currentStory.id] : false;
+
+  const advanceToNextStory = () => {
+    if (!currentStory) return;
+    if (advancedForIdRef.current === `${currentStory.id}_${storyIndex}`) return;
+    advancedForIdRef.current = `${currentStory.id}_${storyIndex}`;
+    if (storyIndex < stories.length - 1) {
+      setStoryIndex(prev => prev + 1);
+    } else {
+      onClose();
+    }
+  };
+
+  // Reiniciar barra de progreso al cambiar de historia
+  useEffect(() => {
+    setProgress(0);
+    advancedForIdRef.current = null;
+  }, [storyIndex, currentStory?.id, isOpen]);
+
+  // Temporizador automático de 10 segundos para imágenes y estados de texto
+  useEffect(() => {
+    if (!isOpen || !currentStory || currentIsBlurred) return;
+    if (currentStoryType === 'video' || currentStoryType === 'audio') return;
+
+    const IMAGE_DURATION_MS = 10000;
+    const startTime = performance.now();
+
+    const intervalId = window.setInterval(() => {
+      const elapsed = performance.now() - startTime;
+      const pct = Math.min(100, (elapsed / IMAGE_DURATION_MS) * 100);
+      setProgress(pct);
+      if (pct >= 100) {
+        window.clearInterval(intervalId);
+        advanceToNextStory();
+      }
+    }, 50);
+
+    return () => window.clearInterval(intervalId);
+  }, [isOpen, currentStory?.id, storyIndex, currentStoryType, currentIsBlurred, stories.length]);
 
   // Reproducir música sincronizada si la historia tiene preview de música
   useEffect(() => {
@@ -121,18 +168,43 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
           {storyType === 'video' && (currentStory.videoUrl || currentStory.mediaUrl) ? (
             <div className="relative w-full h-full">
               <video
+                ref={videoRef}
                 key={currentStory.id}
                 src={currentStory.videoUrl || currentStory.mediaUrl}
                 style={{ filter: currentStory.filterCss || 'none' }}
-                onTimeUpdate={(e) => {
-                  if (currentStory.trimStart !== undefined && currentStory.trimEnd !== undefined && currentStory.trimEnd > currentStory.trimStart) {
-                    if (e.currentTarget.currentTime < currentStory.trimStart || e.currentTarget.currentTime >= currentStory.trimEnd) {
-                      e.currentTarget.currentTime = currentStory.trimStart;
-                    }
+                onLoadedMetadata={(e) => {
+                  if (currentStory.trimStart !== undefined && currentStory.trimStart > 0) {
+                    e.currentTarget.currentTime = currentStory.trimStart;
                   }
                 }}
+                onTimeUpdate={(e) => {
+                  const vid = e.currentTarget;
+                  const hasTrim =
+                    currentStory.trimStart !== undefined &&
+                    currentStory.trimEnd !== undefined &&
+                    currentStory.trimEnd > currentStory.trimStart;
+
+                  if (hasTrim) {
+                    const start = currentStory.trimStart!;
+                    const end = currentStory.trimEnd!;
+                    if (vid.currentTime < start) {
+                      vid.currentTime = start;
+                    }
+                    const pct = Math.min(100, Math.max(0, ((vid.currentTime - start) / (end - start)) * 100));
+                    setProgress(pct);
+                    if (vid.currentTime >= end) {
+                      advanceToNextStory();
+                    }
+                  } else if (vid.duration && Number.isFinite(vid.duration) && vid.duration > 0) {
+                    const pct = Math.min(100, (vid.currentTime / vid.duration) * 100);
+                    setProgress(pct);
+                  }
+                }}
+                onEnded={() => {
+                  setProgress(100);
+                  advanceToNextStory();
+                }}
                 autoPlay
-                loop
                 playsInline
                 muted={isMuted}
                 className={`w-full h-full object-cover transition-all duration-300 ${isBlurred ? 'blur-2xl scale-105' : ''}`}
@@ -165,7 +237,22 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
                 </span>
               )}
               <div className="w-full max-w-[260px] p-2 rounded-2xl bg-black/40 backdrop-blur-md border border-white/15 relative z-20">
-                <audio src={currentStory.audioUrl} controls autoPlay className="w-full h-10" />
+                <audio
+                  src={currentStory.audioUrl}
+                  controls
+                  autoPlay
+                  onTimeUpdate={(e) => {
+                    const el = e.currentTarget;
+                    if (el.duration && Number.isFinite(el.duration) && el.duration > 0) {
+                      setProgress(Math.min(100, (el.currentTime / el.duration) * 100));
+                    }
+                  }}
+                  onEnded={() => {
+                    setProgress(100);
+                    advanceToNextStory();
+                  }}
+                  className="w-full h-10"
+                />
               </div>
             </div>
           ) : storyType === 'text' ? (
@@ -216,9 +303,10 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
             {stories.map((st, idx) => (
               <div key={st.id} className="flex-1 bg-white/25 h-1 rounded-full overflow-hidden">
                 <div
-                  className={`h-full bg-white rounded-full transition-all duration-300 ${
-                    idx < storyIndex ? 'w-full' : idx === storyIndex ? 'w-full animate-pulse' : 'w-0'
-                  }`}
+                  className="h-full bg-white rounded-full transition-[width] duration-75 ease-linear"
+                  style={{
+                    width: `${idx < storyIndex ? 100 : idx === storyIndex ? progress : 0}%`
+                  }}
                 />
               </div>
             ))}

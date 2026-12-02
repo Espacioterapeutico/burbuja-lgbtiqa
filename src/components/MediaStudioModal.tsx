@@ -309,7 +309,11 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
     stopAllStreams();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: desiredFacing },
+        video: {
+          facingMode: desiredFacing,
+          width: { ideal: 1920 },
+          height: { ideal: 1080 }
+        },
         audio: mode === 'video'
       });
       cameraStreamRef.current = stream;
@@ -339,7 +343,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
       ctx.scale(-1, 1);
     }
     ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL('image/webp', 0.9);
+    const dataUrl = canvas.toDataURL('image/webp', 0.95);
     stopAllStreams();
     if (photoSlides.length < 10) {
       const newEntry = {
@@ -420,7 +424,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
   const snapshotCurrentSlide = () => {
     if (!photoCanvasRef.current || photoSlides.length === 0) return null;
     try {
-      const dataUrl = photoCanvasRef.current.toDataURL('image/webp', 0.86);
+      const dataUrl = photoCanvasRef.current.toDataURL('image/webp', 0.92);
       setPhotoSlides(prev =>
         prev.map((s, idx) => (idx === activePhotoSlideIdx ? { ...s, bakedDataUrl: dataUrl, filterIndex } : s))
       );
@@ -505,7 +509,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
     const img = loadedImageRef.current;
     if (!canvas || !img) return;
 
-    const maxDim = 960;
+    const maxDim = 1440;
     let w = img.naturalWidth || 720;
     let h = img.naturalHeight || 960;
     if (w > maxDim || h > maxDim) {

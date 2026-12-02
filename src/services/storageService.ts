@@ -109,8 +109,8 @@ export const storageService = {
     }
 
     // Configuración de compresión según el tipo de uso
-    const maxWidth = folder === 'avatars' ? 512 : 1080;
-    const quality = folder === 'avatars' ? 0.78 : 0.80;
+    const maxWidth = folder === 'avatars' ? 512 : 1440;
+    const quality = folder === 'avatars' ? 0.85 : 0.90;
 
     const processedBlob = isImage
       ? await compressImage(file, maxWidth, quality)

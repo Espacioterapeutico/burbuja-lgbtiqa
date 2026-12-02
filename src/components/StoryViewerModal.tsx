@@ -34,11 +34,11 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
 }) => {
   const [storyIndex, setStoryIndex] = useState(0);
   const [reactions, setReactions] = useState<{ emoji: string; count: number }[]>([
-    { emoji: '🌈', count: 14 },
-    { emoji: '💖', count: 28 },
-    { emoji: '✨', count: 9 },
-    { emoji: '🔥', count: 19 },
-    { emoji: '🫂', count: 7 }
+    { emoji: '🌈', count: 0 },
+    { emoji: '💖', count: 0 },
+    { emoji: '✨', count: 0 },
+    { emoji: '🔥', count: 0 },
+    { emoji: '🫂', count: 0 }
   ]);
   const [reactedEmoji, setReactedEmoji] = useState<string | null>(null);
   const [isMuted, setIsMuted] = useState(false);
@@ -75,10 +75,18 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
     }
   };
 
-  // Reiniciar barra de progreso al cambiar de historia
+  // Reiniciar barra de progreso y cargar reacciones reales de la historia actual
   useEffect(() => {
     setProgress(0);
     advancedForIdRef.current = null;
+    const baseEmojis = ['🌈', '💖', '✨', '🔥', '🫂'];
+    const existing = currentStory?.reactions || [];
+    setReactions(
+      baseEmojis.map((emoji) => ({
+        emoji,
+        count: existing.find((r) => r.emoji === emoji)?.count || 0
+      }))
+    );
   }, [storyIndex, currentStory?.id, isOpen]);
 
   // Temporizador automático de 10 segundos para imágenes y estados de texto
@@ -320,10 +328,10 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
                 className="w-9 h-9 rounded-full border-2 border-pink-400 object-cover shrink-0"
               />
               <div className="min-w-0">
-                <p className="text-sm font-bold text-white leading-tight truncate">{contact.name}</p>
+                <p className="keep-white text-sm font-bold text-white leading-tight truncate drop-shadow">{contact.name}</p>
                 <div className="flex items-center gap-1.5">
                   <span className="text-[11px] text-pink-300 font-medium truncate">{contact.pronouns}</span>
-                  <span className="text-[11px] text-slate-400 shrink-0">• {currentStory.timestamp}</span>
+                  <span className="text-[11px] text-slate-300 shrink-0">• {currentStory.timestamp}</span>
                 </div>
               </div>
             </div>

@@ -543,14 +543,62 @@ export function App() {
         savedJoinedIds = JSON.parse(localStorage.getItem(`burbuja_joined_communities_${currentUser.id}`) || '[]');
       } catch {}
 
-      const { data } = await supabase.from('communities').select('*');
+      const [{ data }, { data: allMembersData }, { data: allProfilesData }] = await Promise.all([
+        supabase.from('communities').select('*'),
+        supabase.from('community_members').select('*'),
+        supabase.from('profiles').select('id, name, avatar, pin')
+      ]);
       if (data && data.length > 0) {
+        const profilesById = new Map<string, any>();
+        (allProfilesData || []).forEach((p: any) => profilesById.set(p.id, p));
+
         const mapped: Community[] = data.map((c: any) => {
           const isCreator = c.creator_id === currentUser.id;
           const hasJoinedLocally = savedJoinedIds.includes(c.id);
+          const dbMembersForComm = (allMembersData || [])
+            .filter((m: any) => m.community_id === c.id)
+            .map((m: any) => ({
+              userId: m.user_id,
+              userName: m.user_name,
+              userAvatar: m.user_avatar || '/logo.svg',
+              userPin: m.user_pin,
+              role: (m.role as CommunityRole) || 'participante',
+              joinedAt: m.joined_at ? new Date(m.joined_at).toLocaleDateString() : 'Miembro'
+            }));
+
+          // Asegurar que el creador SIEMPRE cuente como miembro administrador
+          if (c.creator_id && !dbMembersForComm.some((m: any) => m.userId === c.creator_id)) {
+            const creatorProf = profilesById.get(c.creator_id);
+            dbMembersForComm.unshift({
+              userId: c.creator_id,
+              userName: creatorProf?.name || (isCreator ? currentUser.name : 'Creador'),
+              userAvatar: creatorProf?.avatar || (isCreator ? currentUser.avatar : '/logo.svg'),
+              userPin: creatorProf?.pin || (isCreator ? currentUser.pin : ''),
+              role: 'admin',
+              joinedAt: 'Creador'
+            });
+          }
+
+          if (isSuperadminUser && !dbMembersForComm.some((m: any) => m.userId === currentUser.id)) {
+            dbMembersForComm.push({
+              userId: currentUser.id,
+              userName: currentUser.name,
+              userAvatar: currentUser.avatar,
+              userPin: currentUser.pin,
+              role: 'admin',
+              joinedAt: 'Supervisor Global'
+            });
+          }
+
+          const isMemberInDb = dbMembersForComm.some(
+            (m: any) =>
+              m.userId === currentUser.id ||
+              (m.userPin && m.userPin.toUpperCase().trim() === currentUser.pin.toUpperCase().trim())
+          );
+
           // Si es Superadmin / Fundador: acceso total como supervisor a todas las comunidades del sistema
           // Si es usuario regular: sólo las que creó, a las que se unió, o la comunitaria principal
-          const isJoined = isSuperadminUser || isCreator || hasJoinedLocally || c.id === 'comm-bqto';
+          const isJoined = isSuperadminUser || isCreator || isMemberInDb || hasJoinedLocally || c.id === 'comm-bqto';
 
           return {
             id: c.id,
@@ -565,21 +613,10 @@ export function App() {
             creatorId: c.creator_id,
             bannedWords: c.banned_words || [],
             autoMuteDuration: c.auto_mute_duration || 'Silenciado por 24 horas',
-            memberCount: 1,
-            activeNow: 1,
+            memberCount: Math.max(1, dbMembersForComm.length),
+            activeNow: Math.max(1, dbMembersForComm.length),
             tags: [c.category || 'General'],
-            members: isSuperadminUser
-              ? [
-                  {
-                    userId: currentUser.id,
-                    userName: currentUser.name,
-                    userAvatar: currentUser.avatar,
-                    userPin: currentUser.pin,
-                    role: 'admin',
-                    joinedAt: 'Supervisor Global'
-                  }
-                ]
-              : []
+            members: dbMembersForComm
           };
         });
 
@@ -1582,7 +1619,17 @@ export function App() {
       pin_code: newCommunity.pinCode || null,
       icon: newCommunity.icon || '🫧',
       creator_id: currentUser.id
-    }]).then(() => {});
+    }]).then(() => {
+      // Registrar automáticamente al creador como miembro administrador en Supabase
+      supabase.from('community_members').insert([{
+        community_id: newCommunity.id,
+        user_id: currentUser.id,
+        user_name: currentUser.name,
+        user_avatar: currentUser.avatar || '/logo.svg',
+        user_pin: currentUser.pin,
+        role: 'admin'
+      }]).then(() => {});
+    });
     triggerMsnToast({
       id: `toast-comm-${Date.now()}`,
       title: '¡Comunidad Creada!',

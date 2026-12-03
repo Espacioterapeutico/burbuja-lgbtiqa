@@ -41,6 +41,7 @@ import {
 import confetti from 'canvas-confetti';
 import type { Community, CommunityPost, ChatMessage, UserProfile, CommunityRole, Contact, PostType } from '../types';
 import { playZumpSound, playVoiceNoteAudio, stopVoiceNoteAudio } from '../utils/sound';
+import { pushNotificationService } from '../services/pushNotificationService';
 import { build7525Feed } from '../utils/feedAlgorithm';
 import { useBackHandler } from '../utils/navigationManager';
 import { MediaStudioModal, type MediaStudioPayload } from './MediaStudioModal';
@@ -428,6 +429,23 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           origin: { y: 0.7 },
           colors: ['#ec4899', '#f43f5e', '#a855f7']
         });
+        const targetPost = algorithmicPosts.find(p => p.id === postId);
+        if (
+          targetPost?.creatorPin &&
+          targetPost.creatorPin.toUpperCase().trim() !== currentUser.pin.toUpperCase().trim()
+        ) {
+          pushNotificationService.sendBackgroundPush({
+            targetPins: [targetPost.creatorPin],
+            excludePin: currentUser.pin,
+            title: 'Burbuja LGBTIQA+',
+            body: `${currentUser.name} le ha dado like a tu post ❤️`,
+            type: 'community_message',
+            icon: '/bubble-icon-192.png',
+            tag: `like-${postId}`,
+            communityId: selectedCommunity.id,
+            senderPin: currentUser.pin
+          });
+        }
       }
       return { ...prev, [postId]: isLiked };
     });
@@ -710,6 +728,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       ...prev,
       [activeCommentsPostId]: [...(prev[activeCommentsPostId] || []), newComment]
     }));
+
+    const commentedPost = algorithmicPosts.find(p => p.id === activeCommentsPostId);
+    if (
+      commentedPost?.creatorPin &&
+      commentedPost.creatorPin.toUpperCase().trim() !== currentUser.pin.toUpperCase().trim()
+    ) {
+      pushNotificationService.sendBackgroundPush({
+        targetPins: [commentedPost.creatorPin],
+        excludePin: currentUser.pin,
+        title: 'Burbuja LGBTIQA+',
+        body: `${currentUser.name} ha comentado tu post 💬`,
+        type: 'community_message',
+        icon: '/bubble-icon-192.png',
+        tag: `comment-${activeCommentsPostId}`,
+        communityId: selectedCommunity.id,
+        senderPin: currentUser.pin
+      });
+    }
 
     setNewCommentText('');
   };

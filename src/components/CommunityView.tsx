@@ -1399,27 +1399,6 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     </button>
                   )}
 
-                  {/* 3.6 Botón de Eliminar Post (solo si yo lo publiqué) */}
-                  {onDeletePost &&
-                    (post.creatorPin || '').toUpperCase().trim() === (currentUser.pin || '').toUpperCase().trim() && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (window.confirm('¿Eliminar esta publicación de la comunidad?')) {
-                            onDeletePost(post.id, selectedCommunity.id);
-                          }
-                        }}
-                        className="flex flex-col items-center gap-0.5 text-rose-300 hover:text-rose-200 active:scale-110 transition-transform cursor-pointer"
-                        title="Eliminar mi publicación"
-                      >
-                        <div className="p-2.5 rounded-full bg-rose-950/70 hover:bg-rose-600/80 border border-rose-400/40 backdrop-blur-md shadow-md transition-colors">
-                          <Trash2 className="w-5 h-5 text-rose-200" />
-                        </div>
-                        <span className="text-[10px] font-bold drop-shadow">Borrar</span>
-                      </button>
-                    )}
-
                   {/* 4. Botón de Sonido (si es video o tiene música) */}
                   {(post.type === 'video' || post.musicPreviewUrl) && (
                     <button

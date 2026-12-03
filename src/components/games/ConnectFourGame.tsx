@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { RotateCcw, Eye, Crown, UserPlus } from 'lucide-react';
+import { RotateCcw, Eye, Crown, UserPlus, Flame, Trophy } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import type { UserProfile } from '../../types';
 import { supabase } from '../../lib/supabase';
 import { notifyOpponentGameMove } from '../../utils/gameInvite';
+import { createEmptyGameStats, recordGameWin, type RoomGameStats } from '../../utils/gameStats';
 
 type CellVal = 0 | 1 | 2;
 
@@ -21,6 +22,8 @@ interface C4RoomState {
   winner: 0 | 1 | 2 | 'draw';
   winCells: [number, number][];
   lastCell: [number, number] | null;
+  stats?: RoomGameStats;
+  resultRecorded?: boolean;
   updatedAt: number;
 }
 
@@ -162,7 +165,27 @@ export const ConnectFourGame: React.FC<ConnectFourGameProps> = ({
       .then(() => {});
   };
 
+  const [turnHint, setTurnHint] = useState<string | null>(null);
+  const hintTimerRef = useRef<number | null>(null);
+  const showHint = (msg: string) => {
+    setTurnHint(msg);
+    if (hintTimerRef.current) window.clearTimeout(hintTimerRef.current);
+    hintTimerRef.current = window.setTimeout(() => setTurnHint(null), 2400);
+  };
+
+  const hasMoves = roomState.board.some((row) => row.some((c) => c !== 0));
+  const isInProgress = hasMoves && roomState.winner === 0;
+
   const handleSit = (slot: 1 | 2) => {
+    if (isInProgress && myPlayer && myPlayer !== slot) {
+      showHint('No puedes cambiar de color en medio de la partida.');
+      return;
+    }
+    const existing = slot === 1 ? roomState.p1 : roomState.p2;
+    if (existing && existing.pin !== myPin) {
+      showHint(`Esa ficha ya la tiene ${existing.name}.`);
+      return;
+    }
     const seat: C4Seat = {
       pin: myPin,
       name: currentUser.name,
@@ -178,8 +201,19 @@ export const ConnectFourGame: React.FC<ConnectFourGameProps> = ({
 
   const handleDropInCol = (col: number) => {
     if (roomState.winner !== 0) return;
-    const canPlay = myPlayer === roomState.turn || (!roomState.p1 && !roomState.p2);
-    if (!canPlay) return;
+    if (!myPlayer) {
+      showHint('Elige Ficha Roja 🔴 o Ficha Amarilla 🟡 arriba antes de jugar.');
+      return;
+    }
+    if (myPlayer !== roomState.turn) {
+      const turnSeat = roomState.turn === 1 ? roomState.p1 : roomState.p2;
+      showHint(
+        turnSeat
+          ? `Es turno de ${turnSeat.name} (${roomState.turn === 1 ? '🔴' : '🟡'}).`
+          : `Esperando al jugador ${roomState.turn === 1 ? 'Rojo 🔴' : 'Amarillo 🟡'}.`
+      );
+      return;
+    }
 
     let targetRow = -1;
     for (let r = ROWS - 1; r >= 0; r--) {
@@ -194,8 +228,22 @@ export const ConnectFourGame: React.FC<ConnectFourGameProps> = ({
     nextBoard[targetRow][col] = roomState.turn;
 
     const { winner, winCells } = checkWinner(nextBoard);
+    let nextStats = roomState.stats || createEmptyGameStats();
+    let resultRecorded = !!roomState.resultRecorded;
+
     if (winner === 1 || winner === 2) {
       confetti({ particleCount: 60, spread: 75, origin: { y: 0.6 } });
+      if (!resultRecorded) {
+        const winSeat = winner === 1 ? roomState.p1 : roomState.p2;
+        nextStats = recordGameWin(
+          nextStats,
+          winSeat ? { pin: winSeat.pin, name: winSeat.name } : { pin: myPin, name: currentUser.name }
+        );
+        resultRecorded = true;
+      }
+    } else if (winner === 'draw' && !resultRecorded) {
+      nextStats = recordGameWin(nextStats, null);
+      resultRecorded = true;
     }
 
     const nextTurn: 1 | 2 = roomState.turn === 1 ? 2 : 1;
@@ -206,6 +254,8 @@ export const ConnectFourGame: React.FC<ConnectFourGameProps> = ({
       winner,
       winCells,
       lastCell: [targetRow, col],
+      stats: nextStats,
+      resultRecorded,
       updatedAt: Date.now()
     });
     const nextSeat = nextTurn === 1 ? roomState.p1 : roomState.p2;
@@ -228,6 +278,8 @@ export const ConnectFourGame: React.FC<ConnectFourGameProps> = ({
       winner: 0,
       winCells: [],
       lastCell: null,
+      stats: roomState.stats || createEmptyGameStats(),
+      resultRecorded: false,
       updatedAt: Date.now()
     });
   };
@@ -265,11 +317,13 @@ export const ConnectFourGame: React.FC<ConnectFourGameProps> = ({
         </div>
       </div>
 
-      {/* Asientos */}
+      {/* Asientos + Marcador */}
       <div className="w-full grid grid-cols-2 gap-2">
         {([1, 2] as const).map((slot) => {
           const seat = slot === 1 ? roomState.p1 : roomState.p2;
           const isTurn = roomState.winner === 0 && roomState.turn === slot;
+          const seatWins = seat ? roomState.stats?.winsByPin?.[seat.pin]?.wins || 0 : 0;
+          const isMeSeat = seat?.pin === myPin;
           return (
             <div
               key={slot}
@@ -286,15 +340,25 @@ export const ConnectFourGame: React.FC<ConnectFourGameProps> = ({
                   }`}
                 />
                 <div className="min-w-0">
-                  <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
-                    {slot === 1 ? 'Ficha Roja' : 'Ficha Amarilla'}
+                  <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                    <span>{slot === 1 ? 'Ficha Roja' : 'Ficha Amarilla'}</span>
+                    {isMeSeat && (
+                      <span className="px-1 rounded bg-pink-500/15 text-pink-600 dark:text-pink-300 text-[9px] font-black">
+                        Tú
+                      </span>
+                    )}
                   </p>
                   <p className="text-xs font-black text-slate-900 dark:text-white truncate">
                     {seat ? seat.name : 'Disponible'}
                   </p>
                 </div>
               </div>
-              {!seat && (
+              {seat ? (
+                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-[10px] font-black shrink-0">
+                  <Trophy className="w-3 h-3" />
+                  {seatWins}
+                </span>
+              ) : (
                 <button
                   type="button"
                   onClick={() => handleSit(slot)}
@@ -308,6 +372,29 @@ export const ConnectFourGame: React.FC<ConnectFourGameProps> = ({
           );
         })}
       </div>
+
+      {/* Racha + aviso de turno */}
+      {((roomState.stats?.gamesPlayed || 0) > 0 || turnHint) && (
+        <div className="w-full flex flex-wrap items-center justify-center gap-2">
+          {roomState.stats && roomState.stats.streakCount > 0 && roomState.stats.streakName && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-gradient-to-r from-amber-500/15 to-orange-500/15 border border-amber-400/40 text-amber-700 dark:text-amber-300 text-[11px] font-black">
+              <Flame className="w-3.5 h-3.5 text-orange-500" />
+              Racha de {roomState.stats.streakName}: {roomState.stats.streakCount}{' '}
+              {roomState.stats.streakCount === 1 ? 'victoria' : 'seguidas'}
+            </span>
+          )}
+          {roomState.stats && roomState.stats.draws > 0 && (
+            <span className="px-2 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-bold">
+              🤝 {roomState.stats.draws} {roomState.stats.draws === 1 ? 'empate' : 'empates'}
+            </span>
+          )}
+          {turnHint && (
+            <span className="w-full text-center px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-500/40 text-indigo-700 dark:text-indigo-200 text-[11px] font-bold animate-in fade-in duration-150">
+              {turnHint}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Tablero 7x6 */}
       <div className="w-full max-w-[360px] p-2.5 rounded-3xl bg-gradient-to-b from-indigo-600 to-indigo-800 border-4 border-indigo-900 shadow-2xl select-none">

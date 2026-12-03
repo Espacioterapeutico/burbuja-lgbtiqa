@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Chess, type Square } from 'chess.js';
-import { RotateCcw, Eye, Crown, Flag, UserPlus } from 'lucide-react';
+import { RotateCcw, Eye, Crown, Flag, UserPlus, Flame, Trophy, ArrowLeftRight } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import type { UserProfile } from '../../types';
 import { supabase } from '../../lib/supabase';
 import { notifyOpponentGameMove } from '../../utils/gameInvite';
+import { createEmptyGameStats, recordGameWin, type RoomGameStats } from '../../utils/gameStats';
 
 interface ChessSeat {
   pin: string;
@@ -18,6 +19,8 @@ interface ChessRoomState {
   black: ChessSeat | null;
   lastMove?: { from: string; to: string } | null;
   resignedBy?: 'w' | 'b' | null;
+  stats?: RoomGameStats;
+  resultRecorded?: boolean;
   updatedAt: number;
 }
 
@@ -59,11 +62,21 @@ export const ChessBoardGame: React.FC<ChessBoardGameProps> = ({
     black: null,
     lastMove: null,
     resignedBy: null,
+    stats: createEmptyGameStats(),
+    resultRecorded: false,
     updatedAt: 0
   });
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
+  const [turnHint, setTurnHint] = useState<string | null>(null);
   const [onlineCount, setOnlineCount] = useState(1);
   const channelRef = useRef<any>(null);
+  const hintTimerRef = useRef<number | null>(null);
+
+  const showHint = (msg: string) => {
+    setTurnHint(msg);
+    if (hintTimerRef.current) window.clearTimeout(hintTimerRef.current);
+    hintTimerRef.current = window.setTimeout(() => setTurnHint(null), 2400);
+  };
 
   const chess = useMemo(() => {
     try {
@@ -147,7 +160,19 @@ export const ChessBoardGame: React.FC<ChessBoardGameProps> = ({
       .then(() => {});
   };
 
+  const isGameInProgress = roomState.fen !== INITIAL_FEN && !chess.isGameOver() && !roomState.resignedBy;
+
   const handleSit = (color: 'w' | 'b') => {
+    // Bloquear cambio de bando si la partida ya comenzó y ya estás sentado
+    if (isGameInProgress && myColor && myColor !== color) {
+      showHint('No puedes cambiar de color en medio de la partida.');
+      return;
+    }
+    const targetSeat = color === 'w' ? roomState.white : roomState.black;
+    if (targetSeat && targetSeat.pin !== myPin) {
+      showHint(`Ese color ya lo ocupa ${targetSeat.name}.`);
+      return;
+    }
     const seat: ChessSeat = {
       pin: myPin,
       name: currentUser.name,
@@ -162,13 +187,15 @@ export const ChessBoardGame: React.FC<ChessBoardGameProps> = ({
     publishState(next);
   };
 
-  const handleResetGame = () => {
+  const handleResetGame = (swapColors = false) => {
     const next: ChessRoomState = {
       fen: INITIAL_FEN,
-      white: roomState.white,
-      black: roomState.black,
+      white: swapColors ? roomState.black : roomState.white,
+      black: swapColors ? roomState.white : roomState.black,
       lastMove: null,
       resignedBy: null,
+      stats: roomState.stats || createEmptyGameStats(),
+      resultRecorded: false,
       updatedAt: Date.now()
     };
     setSelectedSquare(null);
@@ -176,11 +203,18 @@ export const ChessBoardGame: React.FC<ChessBoardGameProps> = ({
   };
 
   const handleResign = () => {
-    if (!myColor) return;
+    if (!myColor || roomState.resignedBy) return;
     if (!window.confirm('¿Seguro que deseas rendirte en esta partida?')) return;
+    const winnerSeat = myColor === 'w' ? roomState.black : roomState.white;
+    const nextStats =
+      !roomState.resultRecorded && winnerSeat
+        ? recordGameWin(roomState.stats, { pin: winnerSeat.pin, name: winnerSeat.name })
+        : roomState.stats || createEmptyGameStats();
     publishState({
       ...roomState,
       resignedBy: myColor,
+      stats: nextStats,
+      resultRecorded: true,
       updatedAt: Date.now()
     });
   };
@@ -195,12 +229,22 @@ export const ChessBoardGame: React.FC<ChessBoardGameProps> = ({
 
   const handleSquareClick = (sq: Square) => {
     if (isGameOver) return;
-    // Permitir mover si es tu turno (o si estás jugando en modo práctica sin rival aún)
     const turn = chess.turn();
-    const canMoveThisTurn =
-      myColor === turn || (!roomState.white && !roomState.black);
 
-    if (!canMoveThisTurn) return;
+    // Regla estricta: debes elegir Blancas o Negras antes de mover, y solo puedes mover tus piezas en tu turno
+    if (!myColor) {
+      showHint('Elige Blancas ♔ o Negras ♚ arriba antes de mover.');
+      return;
+    }
+    if (myColor !== turn) {
+      const turnSeat = turn === 'w' ? roomState.white : roomState.black;
+      showHint(
+        turnSeat
+          ? `Es turno de ${turnSeat.name} (${turn === 'w' ? 'Blancas ♔' : 'Negras ♚'}).`
+          : `Esperando a que alguien tome ${turn === 'w' ? 'Blancas ♔' : 'Negras ♚'}.`
+      );
+      return;
+    }
 
     if (selectedSquare && legalTargets.has(sq)) {
       const nextChess = new Chess(roomState.fen);
@@ -208,13 +252,30 @@ export const ChessBoardGame: React.FC<ChessBoardGameProps> = ({
         const move = nextChess.move({ from: selectedSquare, to: sq, promotion: 'q' });
         if (move) {
           setSelectedSquare(null);
+          let nextStats = roomState.stats || createEmptyGameStats();
+          let resultRecorded = !!roomState.resultRecorded;
+
           if (nextChess.isCheckmate()) {
             confetti({ particleCount: 55, spread: 70, origin: { y: 0.6 } });
+            if (!resultRecorded) {
+              const winnerSeat = myColor === 'w' ? roomState.white : roomState.black;
+              nextStats = recordGameWin(
+                nextStats,
+                winnerSeat ? { pin: winnerSeat.pin, name: winnerSeat.name } : { pin: myPin, name: currentUser.name }
+              );
+              resultRecorded = true;
+            }
+          } else if (nextChess.isDraw() && !resultRecorded) {
+            nextStats = recordGameWin(nextStats, null);
+            resultRecorded = true;
           }
+
           publishState({
             ...roomState,
             fen: nextChess.fen(),
             lastMove: { from: selectedSquare, to: sq },
+            stats: nextStats,
+            resultRecorded,
             updatedAt: Date.now()
           });
           const nextSeat = nextChess.turn() === 'w' ? roomState.white : roomState.black;
@@ -234,7 +295,7 @@ export const ChessBoardGame: React.FC<ChessBoardGameProps> = ({
     }
 
     const piece = chess.get(sq);
-    if (piece && piece.color === turn) {
+    if (piece && piece.color === myColor && piece.color === turn) {
       setSelectedSquare(sq === selectedSquare ? null : sq);
     } else {
       setSelectedSquare(null);
@@ -286,11 +347,13 @@ export const ChessBoardGame: React.FC<ChessBoardGameProps> = ({
         </div>
       </div>
 
-      {/* Asientos Blancas vs Negras */}
+      {/* Asientos Blancas vs Negras + Marcador */}
       <div className="w-full grid grid-cols-2 gap-2">
         {(['w', 'b'] as const).map((color) => {
           const seat = color === 'w' ? roomState.white : roomState.black;
           const isTurn = !isGameOver && chess.turn() === color;
+          const seatWins = seat ? roomState.stats?.winsByPin?.[seat.pin]?.wins || 0 : 0;
+          const isMeSeat = seat?.pin === myPin;
           return (
             <div
               key={color}
@@ -303,15 +366,25 @@ export const ChessBoardGame: React.FC<ChessBoardGameProps> = ({
               <div className="flex items-center gap-2 min-w-0">
                 <span className="text-lg leading-none">{color === 'w' ? '♔' : '♚'}</span>
                 <div className="min-w-0">
-                  <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
-                    {color === 'w' ? 'Blancas' : 'Negras'}
+                  <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                    <span>{color === 'w' ? 'Blancas' : 'Negras'}</span>
+                    {isMeSeat && (
+                      <span className="px-1 py-0.2 rounded bg-pink-500/15 text-pink-600 dark:text-pink-300 text-[9px] font-black">
+                        Tú
+                      </span>
+                    )}
                   </p>
                   <p className="text-xs font-black text-slate-900 dark:text-white truncate">
                     {seat ? seat.name : 'Disponible'}
                   </p>
                 </div>
               </div>
-              {!seat && (
+              {seat ? (
+                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-[10px] font-black shrink-0">
+                  <Trophy className="w-3 h-3" />
+                  {seatWins}
+                </span>
+              ) : (
                 <button
                   type="button"
                   onClick={() => handleSit(color)}
@@ -325,6 +398,29 @@ export const ChessBoardGame: React.FC<ChessBoardGameProps> = ({
           );
         })}
       </div>
+
+      {/* Barra de racha de victorias + aviso de turno */}
+      {((roomState.stats?.gamesPlayed || 0) > 0 || turnHint) && (
+        <div className="w-full flex flex-wrap items-center justify-center gap-2">
+          {roomState.stats && roomState.stats.streakCount > 0 && roomState.stats.streakName && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-gradient-to-r from-amber-500/15 to-orange-500/15 border border-amber-400/40 text-amber-700 dark:text-amber-300 text-[11px] font-black">
+              <Flame className="w-3.5 h-3.5 text-orange-500" />
+              Racha de {roomState.stats.streakName}: {roomState.stats.streakCount}{' '}
+              {roomState.stats.streakCount === 1 ? 'victoria' : 'seguidas'}
+            </span>
+          )}
+          {roomState.stats && roomState.stats.draws > 0 && (
+            <span className="px-2 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-bold">
+              🤝 {roomState.stats.draws} {roomState.stats.draws === 1 ? 'empate' : 'empates'}
+            </span>
+          )}
+          {turnHint && (
+            <span className="w-full text-center px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-500/40 text-indigo-700 dark:text-indigo-200 text-[11px] font-bold animate-in fade-in duration-150">
+              {turnHint}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Tablero 8x8 */}
       <div className="w-full aspect-square max-w-[360px] rounded-2xl overflow-hidden border-4 border-slate-800 dark:border-slate-700 shadow-2xl grid grid-cols-8 grid-rows-8 select-none">
@@ -386,7 +482,7 @@ export const ChessBoardGame: React.FC<ChessBoardGameProps> = ({
       </div>
 
       {/* Controles inferiores */}
-      <div className="w-full flex items-center justify-center gap-2">
+      <div className="w-full flex flex-wrap items-center justify-center gap-2">
         {myColor && !isGameOver && (
           <button
             type="button"
@@ -399,12 +495,22 @@ export const ChessBoardGame: React.FC<ChessBoardGameProps> = ({
         )}
         <button
           type="button"
-          onClick={handleResetGame}
+          onClick={() => handleResetGame(false)}
           className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           {isGameOver ? 'Revancha' : 'Reiniciar tablero'}
         </button>
+        {isGameOver && roomState.white && roomState.black && (
+          <button
+            type="button"
+            onClick={() => handleResetGame(true)}
+            className="keep-white px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:brightness-110 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm"
+          >
+            <ArrowLeftRight className="w-3.5 h-3.5" />
+            Alternar colores
+          </button>
+        )}
       </div>
     </div>
   );

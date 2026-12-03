@@ -73,8 +73,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     try {
       const result = await storageService.uploadMedia(file, 'avatars', avatar);
       setAvatar(result.url);
+      // Persistir inmediatamente en Supabase para que otros usuarios vean la foto al instante
+      onUpdateProfile?.({ avatar: result.url });
       setCompressionInfo(
-        `Optimizada en WebP: ${result.originalSizeKB} KB → ${result.compressedSizeKB} KB (-${result.savedPercent}%)`
+        `Optimizada en WebP y guardada: ${result.originalSizeKB} KB → ${result.compressedSizeKB} KB (-${result.savedPercent}%)`
       );
       setShowAvatarPicker(false);
     } catch (err: any) {

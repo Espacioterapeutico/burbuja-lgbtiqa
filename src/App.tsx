@@ -22,7 +22,7 @@ import { MSNToastContainer } from './components/MSNToastContainer';
 import { GlobalModals } from './components/GlobalModals';
 import { ExploreCommunitiesModal } from './components/ExploreCommunitiesModal';
 import { BottomNavBar, type MainTab } from './components/BottomNavBar';
-import { CommunitiesTab } from './components/CommunitiesTab';
+import { CommunitiesTab, type CommunityInviteItem } from './components/CommunitiesTab';
 import { ContactsTab } from './components/ContactsTab';
 import { ProfileTab } from './components/ProfileTab';
 import { playMsnOnlineChime, playZumpSound, triggerZumpVibration } from './utils/sound';
@@ -212,6 +212,7 @@ export function App() {
   const [isRadarOpen, setIsRadarOpen] = useState(false);
   const [activeDirectChatContact, setActiveDirectChatContact] = useState<Contact | null>(null);
   const [bubbleRequests, setBubbleRequests] = useState<BubbleConnectionRequest[]>(() => useMockData ? bubbleRequestsMock : []);
+  const [communityInvites, setCommunityInvites] = useState<CommunityInviteItem[]>([]);
   const [sentRadarPins, setSentRadarPins] = useState<string[]>([]);
   const [managedUsers, setManagedUsers] = useState<ManagedUser[]>(() => useMockData ? managedUsersMock : []);
   const [globalBroadcasts, setGlobalBroadcasts] = useState<GlobalBroadcast[]>(() => useMockData ? globalBroadcastsMock : []);
@@ -705,19 +706,46 @@ export function App() {
           .order('created_at', { ascending: false });
 
         if (!error && data) {
-          const remoteReqs: BubbleConnectionRequest[] = data.map((d: any) => ({
-            id: d.id,
-            fromUserId: d.from_user_id,
-            fromUserName: d.from_user_name,
-            fromUserAvatar: d.from_user_avatar || '/logo.svg',
-            fromUserPronouns: d.from_user_pronouns || 'Comunidad',
-            fromUserPin: d.from_user_pin,
-            introMessage: d.intro_message || '¡Hola! Me gustaría conectar nuestras burbujas 🫧',
-            timestamp: d.created_at ? new Date(d.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Reciente',
-            distanceKm: d.distance_km,
-            city: d.city,
-            song: d.song
-          }));
+          const parsedCommInvites: CommunityInviteItem[] = [];
+          const remoteReqs: BubbleConnectionRequest[] = [];
+
+          data.forEach((d: any) => {
+            const intro = String(d.intro_message || '');
+            const commMatch = intro.match(/^\[COMM_INVITE:([^|\]]+)\|([^|\]]+)\|([^\]]*)\]/);
+            const ts = d.created_at ? new Date(d.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Reciente';
+            if (commMatch) {
+              let commName = commMatch[2];
+              let commIcon = commMatch[3] || '🫧';
+              try { commName = decodeURIComponent(commName); } catch {}
+              try { commIcon = decodeURIComponent(commIcon); } catch {}
+              parsedCommInvites.push({
+                id: d.id,
+                communityId: commMatch[1],
+                communityName: commName,
+                communityIcon: commIcon,
+                fromUserName: d.from_user_name,
+                fromUserAvatar: d.from_user_avatar || '/logo.svg',
+                fromUserPin: d.from_user_pin,
+                timestamp: ts
+              });
+              return;
+            }
+            remoteReqs.push({
+              id: d.id,
+              fromUserId: d.from_user_id,
+              fromUserName: d.from_user_name,
+              fromUserAvatar: d.from_user_avatar || '/logo.svg',
+              fromUserPronouns: d.from_user_pronouns || 'Comunidad',
+              fromUserPin: d.from_user_pin,
+              introMessage: intro || '¡Hola! Me gustaría conectar nuestras burbujas 🫧',
+              timestamp: ts,
+              distanceKm: d.distance_km,
+              city: d.city,
+              song: d.song
+            });
+          });
+
+          setCommunityInvites(parsedCommInvites);
 
           const merged = [...remoteReqs];
           localReqs.forEach(lr => {
@@ -990,6 +1018,33 @@ export function App() {
           const destUnhyphen = destPin.replace(/[^A-Z0-9]/g, '');
 
           if (d && d.status === 'pendiente' && (destPin === cleanMyPin || destUnhyphen === unhyphenMyPin)) {
+            const introStr = String(d.intro_message || '');
+            const commMatch = introStr.match(/^\[COMM_INVITE:([^|\]]+)\|([^|\]]+)\|([^\]]*)\]/);
+            if (commMatch) {
+              let commName = commMatch[2];
+              let commIcon = commMatch[3] || '🫧';
+              try { commName = decodeURIComponent(commName); } catch {}
+              try { commIcon = decodeURIComponent(commIcon); } catch {}
+              const newInvite: CommunityInviteItem = {
+                id: d.id,
+                communityId: commMatch[1],
+                communityName: commName,
+                communityIcon: commIcon,
+                fromUserName: d.from_user_name,
+                fromUserAvatar: d.from_user_avatar || '/logo.svg',
+                fromUserPin: d.from_user_pin,
+                timestamp: 'Ahora'
+              };
+              setCommunityInvites(prev => prev.some(x => x.id === newInvite.id) ? prev : [newInvite, ...prev]);
+              triggerMsnToast({
+                id: `toast-comm-inv-${Date.now()}`,
+                title: '¡Invitación a Comunidad! 🫧',
+                message: `${newInvite.fromUserName} te invitó a "${newInvite.communityName}".`,
+                avatar: newInvite.fromUserAvatar
+              });
+              return;
+            }
+
             const incoming: BubbleConnectionRequest = {
               id: d.id,
               fromUserId: d.from_user_id,
@@ -2259,6 +2314,104 @@ export function App() {
     });
   };
 
+  const handleInviteContactToCommunity = (target: Contact, community: Community) => {
+    const cleanTargetPin = (target.pin || '').toUpperCase().trim();
+    if (!cleanTargetPin || !community?.id) return;
+
+    const encodedTag = `[COMM_INVITE:${community.id}|${encodeURIComponent(community.name)}|${encodeURIComponent(community.icon || '🫧')}]`;
+    supabase
+      .from('connection_requests')
+      .insert([{
+        id: `cinv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        from_user_id: currentUser.id,
+        from_user_name: currentUser.name,
+        from_user_avatar: currentUser.avatar || '/logo.svg',
+        from_user_pronouns: currentUser.pronouns || 'Comunidad',
+        from_user_pin: currentUser.pin,
+        to_user_pin: cleanTargetPin,
+        intro_message: `${encodedTag} ${currentUser.name} te invita a la comunidad "${community.name}".`,
+        status: 'pendiente'
+      }])
+      .then(({ error }) => {
+        if (error) console.warn('Error enviando invitación de comunidad:', error);
+      });
+
+    triggerMsnToast({
+      id: `toast-sent-cinv-${Date.now()}`,
+      title: 'Invitación enviada 🫧',
+      message: `Invitaste a ${target.name} a la comunidad "${community.name}".`,
+      avatar: target.avatar
+    });
+  };
+
+  const handleAcceptCommunityInvite = (invite: CommunityInviteItem) => {
+    setCommunityInvites(prev => prev.filter(x => x.id !== invite.id));
+    supabase
+      .from('connection_requests')
+      .update({ status: 'aceptada' })
+      .eq('id', invite.id)
+      .then(() => {});
+
+    supabase
+      .from('community_members')
+      .insert([{
+        community_id: invite.communityId,
+        user_id: currentUser.id,
+        user_name: currentUser.name,
+        user_avatar: currentUser.avatar || '/logo.svg',
+        user_pin: currentUser.pin,
+        role: 'participante'
+      }])
+      .then(() => {});
+
+    setCommunities(prev => {
+      const exists = prev.some(c => c.id === invite.communityId);
+      if (exists) {
+        return prev.map(c =>
+          c.id === invite.communityId ? { ...c, isJoined: true, memberCount: (c.memberCount || 0) + 1 } : c
+        );
+      }
+      return [
+        {
+          id: invite.communityId,
+          name: invite.communityName,
+          description: `Te uniste por invitación de ${invite.fromUserName}.`,
+          category: 'General',
+          icon: invite.communityIcon || '🫧',
+          isPinned: false,
+          isJoined: true,
+          isClosed: false,
+          memberCount: 2,
+          activeNow: 1,
+          tags: [],
+          members: []
+        },
+        ...prev
+      ];
+    });
+
+    const foundComm = communities.find(c => c.id === invite.communityId);
+    if (foundComm) {
+      handleSelectCommunity({ ...foundComm, isJoined: true });
+    }
+
+    triggerMsnToast({
+      id: `toast-joined-cinv-${Date.now()}`,
+      title: `¡Te uniste a ${invite.communityName}! 🎉`,
+      message: 'Ya eres parte de esta comunidad.',
+      avatar: invite.fromUserAvatar
+    });
+  };
+
+  const handleRejectCommunityInvite = (invite: CommunityInviteItem) => {
+    setCommunityInvites(prev => prev.filter(x => x.id !== invite.id));
+    supabase
+      .from('connection_requests')
+      .update({ status: 'rechazada' })
+      .eq('id', invite.id)
+      .then(() => {});
+  };
+
   const handleAcceptBubbleRequest = (req: BubbleConnectionRequest) => {
     const cleanIntro = (req.introMessage || '').replace(/^\[INVITACION_PIN\]\s*/i, '').trim();
     const isPinInvitation = (req.introMessage || '').includes('[INVITACION_PIN]');
@@ -2858,6 +3011,11 @@ export function App() {
                 onOpenReport={(contact) => setReportTargetContact(contact)}
                 onPublishPost={handlePublishCommunityPost}
                 onSharePostToStory={handleSharePostToStory}
+                contacts={contacts}
+                onInviteContactToCommunity={handleInviteContactToCommunity}
+                communityInvites={communityInvites}
+                onAcceptCommunityInvite={handleAcceptCommunityInvite}
+                onRejectCommunityInvite={handleRejectCommunityInvite}
               />
             )}
 

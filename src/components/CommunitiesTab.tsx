@@ -1,9 +1,20 @@
 import React, { useState } from 'react';
-import { Search, X, Plus } from 'lucide-react';
+import { Search, X, Plus, Users, Check } from 'lucide-react';
 import type { Community, CommunityPost, ChatMessage, UserProfile, Contact } from '../types';
 import { CommunitiesSection } from './dashboard/CommunitiesSection';
 import { CommunityView } from './CommunityView';
 import type { MediaStudioPayload } from './MediaStudioModal';
+
+export interface CommunityInviteItem {
+  id: string;
+  communityId: string;
+  communityName: string;
+  communityIcon: string;
+  fromUserName: string;
+  fromUserAvatar: string;
+  fromUserPin: string;
+  timestamp: string;
+}
 
 interface CommunitiesTabProps {
   communities: Community[];
@@ -30,6 +41,11 @@ interface CommunitiesTabProps {
   onOpenReport?: (contact: Contact) => void;
   onPublishPost?: (payload: MediaStudioPayload) => Promise<void> | void;
   onSharePostToStory?: (post: CommunityPost, community: Community) => void;
+  contacts?: Contact[];
+  onInviteContactToCommunity?: (contact: Contact, community: Community) => void;
+  communityInvites?: CommunityInviteItem[];
+  onAcceptCommunityInvite?: (invite: CommunityInviteItem) => void;
+  onRejectCommunityInvite?: (invite: CommunityInviteItem) => void;
 }
 
 export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
@@ -52,7 +68,12 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
   onAddContact,
   onOpenReport,
   onPublishPost,
-  onSharePostToStory
+  onSharePostToStory,
+  contacts = [],
+  onInviteContactToCommunity,
+  communityInvites = [],
+  onAcceptCommunityInvite,
+  onRejectCommunityInvite
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -79,6 +100,8 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
           onOpenReport={onOpenReport}
           onPublishPost={onPublishPost}
           onSharePostToStory={onSharePostToStory}
+          contacts={contacts}
+          onInviteContactToCommunity={onInviteContactToCommunity}
         />
       </div>
     );
@@ -143,6 +166,70 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
           )}
         </div>
       </div>
+
+      {/* 1b. Invitaciones pendientes a Comunidades */}
+      {communityInvites.length > 0 && (
+        <div className={`p-3.5 rounded-3xl border shadow-md space-y-2.5 ${
+          theme === 'light'
+            ? 'bg-purple-50/90 border-purple-200'
+            : 'bg-purple-950/35 border-purple-500/40'
+        }`}>
+          <div className="flex items-center gap-2">
+            <Users className="w-4 h-4 text-purple-500" />
+            <span className="text-xs font-black uppercase tracking-wider text-purple-800 dark:text-purple-200">
+              Invitaciones a Comunidades ({communityInvites.length})
+            </span>
+          </div>
+          <div className="space-y-2">
+            {communityInvites.map((inv) => (
+              <div
+                key={inv.id}
+                className={`p-3 rounded-2xl border flex items-center justify-between gap-2.5 ${
+                  theme === 'light'
+                    ? 'bg-white border-purple-100'
+                    : 'bg-slate-900/90 border-slate-800'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-pink-500/15 to-purple-500/20 border border-purple-300/50 flex items-center justify-center text-lg shrink-0">
+                    {inv.communityIcon || '🫧'}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-black text-slate-900 dark:text-white truncate">
+                      {inv.communityName}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      <strong>{inv.fromUserName}</strong> te invitó • {inv.timestamp}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {onAcceptCommunityInvite && (
+                    <button
+                      type="button"
+                      onClick={() => onAcceptCommunityInvite(inv)}
+                      className="keep-white px-3 py-1.5 rounded-xl bg-gradient-to-r from-pink-500 to-purple-600 text-white text-[11px] font-black flex items-center gap-1 shadow-sm active:scale-95 transition-all cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Unirme</span>
+                    </button>
+                  )}
+                  {onRejectCommunityInvite && (
+                    <button
+                      type="button"
+                      onClick={() => onRejectCommunityInvite(inv)}
+                      className="p-1.5 rounded-xl bg-slate-100 hover:bg-rose-100 dark:bg-slate-800 dark:hover:bg-rose-950/60 text-slate-500 hover:text-rose-600 cursor-pointer"
+                      title="Rechazar invitación"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 2. Tarjetas y Muro de Comunidades con previsualizaciones */}
       <CommunitiesSection

@@ -69,6 +69,8 @@ interface CommunityViewProps {
   onOpenReport?: (contact: Contact) => void;
   onPublishPost?: (payload: MediaStudioPayload) => Promise<void> | void;
   onSharePostToStory?: (post: CommunityPost, community: Community) => void;
+  contacts?: Contact[];
+  onInviteContactToCommunity?: (contact: Contact, community: Community) => void;
 }
 
 interface PostComment {
@@ -137,7 +139,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   onAddContact,
   onOpenReport,
   onPublishPost,
-  onSharePostToStory
+  onSharePostToStory,
+  contacts = [],
+  onInviteContactToCommunity
 }) => {
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isMediaMenuOpen, setIsMediaMenuOpen] = useState(false);
@@ -162,6 +166,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const [activeDirectChatUser, setActiveDirectChatUser] = useState<Contact | null>(null);
   const [zoomImage, setZoomImage] = useState<string | null>(null);
   const [toastNotification, setToastNotification] = useState<string | null>(null);
+  const [isInviteContactsOpen, setIsInviteContactsOpen] = useState(false);
+  const [invitedPins, setInvitedPins] = useState<string[]>([]);
   const [addedContactPins, setAddedContactPins] = useState<Record<string, boolean>>({});
 
   // Manejo de gestos y botón atrás dentro de la vista de comunidad
@@ -825,6 +831,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             <SingleBubbleIcon className="w-4 h-4" />
             <span className="text-[11px]">{hasQuorum ? `Chat (${selectedCommunity.activeNow})` : `${selectedCommunity.activeNow}/3`}</span>
           </button>
+
+          {/* Invitar contacto a la comunidad */}
+          {onInviteContactToCommunity && (
+            <button
+              type="button"
+              onClick={() => setIsInviteContactsOpen(true)}
+              className="keep-white p-1.5 rounded-full bg-slate-900/80 hover:bg-pink-600 text-cyan-300 hover:text-white border border-white/15 backdrop-blur-md shadow-md transition-colors cursor-pointer"
+              title="Invitar contacto a esta comunidad"
+            >
+              <UserPlus className="w-4 h-4" />
+            </button>
+          )}
 
           {/* Gestionar Admin/Mod */}
           {onOpenManageCommunity && (
@@ -2295,6 +2313,88 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             >
               Entendido
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Invitar contacto a esta comunidad */}
+      {isInviteContactsOpen && onInviteContactToCommunity && (
+        <div
+          className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-900/55 dark:bg-black/80 backdrop-blur-sm animate-in fade-in duration-150"
+          onClick={() => setIsInviteContactsOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <div className="min-w-0">
+                <h3 className="text-sm font-black text-slate-900 dark:text-white truncate">
+                  Invitar a {selectedCommunity.name}
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Le llegará como solicitud en Comunidades
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsInviteContactsOpen(false)}
+                className="p-1.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 max-h-80 overflow-y-auto space-y-2">
+              {contacts.length === 0 ? (
+                <p className="text-xs text-center text-slate-500 py-6">
+                  Aún no tienes contactos agregados para invitar.
+                </p>
+              ) : (
+                contacts.map((ct) => {
+                  const pinKey = (ct.pin || '').toUpperCase().trim();
+                  const alreadySent = invitedPins.includes(pinKey);
+                  return (
+                    <div
+                      key={ct.id || ct.pin}
+                      className="p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/70 flex items-center justify-between gap-2.5"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <img
+                          src={ct.avatar || '/logo.svg'}
+                          alt={ct.name}
+                          onError={(e) => { (e.target as HTMLImageElement).src = '/logo.svg'; }}
+                          className="w-9 h-9 rounded-full object-cover border border-pink-400/50 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                            {ct.name}
+                          </p>
+                          <p className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                            {ct.pin}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={alreadySent}
+                        onClick={() => {
+                          onInviteContactToCommunity(ct, selectedCommunity);
+                          setInvitedPins((prev) => [...prev, pinKey]);
+                        }}
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-black shrink-0 transition-all cursor-pointer ${
+                          alreadySent
+                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            : 'keep-white bg-gradient-to-r from-pink-500 to-purple-600 text-white active:scale-95 shadow-sm'
+                        }`}
+                      >
+                        {alreadySent ? 'Invitado ✓' : 'Invitar'}
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
         </div>
       )}

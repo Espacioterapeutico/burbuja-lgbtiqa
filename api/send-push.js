@@ -166,14 +166,26 @@ async function normalizeIncomingBody(rawBody) {
 
     if (rawBody.table === 'connection_requests') {
       const fromName = String(rec.from_user_name || 'Alguien').trim();
-      const isPinInvite = String(rec.intro_message || '').includes('[INVITACION_PIN]');
+      const intro = String(rec.intro_message || '');
+      const isPinInvite = intro.includes('[INVITACION_PIN]');
+      const commMatch = intro.match(/^\[COMM_INVITE:([^|\]]+)\|([^|\]]+)/);
+      let bodyText = `${fromName} ha solicitado ser tu amigx.`;
+      if (isPinInvite) {
+        bodyText = `${fromName} se ha unido con tu PIN y espera tu aceptación.`;
+      } else if (commMatch) {
+        let commName = 'una comunidad';
+        try {
+          commName = decodeURIComponent(commMatch[2]);
+        } catch {
+          commName = commMatch[2];
+        }
+        bodyText = `${fromName} te invitó a la comunidad ${commName}.`;
+      }
       return {
         targetPins: rec.to_user_pin ? [rec.to_user_pin] : [],
         excludePin: rec.from_user_pin || '',
         title: 'Burbuja LGBTIQA+',
-        body: isPinInvite
-          ? `${fromName} se ha unido con tu PIN y espera tu aceptación.`
-          : `${fromName} ha solicitado ser tu amigx.`,
+        body: bodyText,
         type: 'connection_request',
         icon: '/bubble-icon-192.png',
         tag: `req-${rec.to_user_pin || 'general'}`,

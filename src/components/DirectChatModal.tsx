@@ -17,7 +17,8 @@ import {
   Eye,
   Bell,
   BellOff,
-  Sticker
+  Sticker,
+  Reply
 } from 'lucide-react';
 import type { Contact, UserProfile, ChatMessage } from '../types';
 import { playVoiceNoteAudio, stopVoiceNoteAudio, playZumpSound, triggerZumpVibration } from '../utils/sound';
@@ -29,6 +30,28 @@ import { StickerPickerPanel } from './StickerPickerPanel';
 import { StickerCreatorModal } from './StickerCreatorModal';
 import { ContactProfileModal } from './ContactProfileModal';
 import { StickerMessageView } from './StickerMessageView';
+
+function parseReplyMessage(rawText: string): {
+  replyTo: { senderName: string; text: string } | null;
+  body: string;
+} {
+  if (!rawText || !rawText.startsWith('[REPLY:')) {
+    return { replyTo: null, body: rawText };
+  }
+  const endIdx = rawText.indexOf(']');
+  if (endIdx === -1) return { replyTo: null, body: rawText };
+  const meta = rawText.slice(7, endIdx);
+  const sepIdx = meta.indexOf('|');
+  if (sepIdx === -1) return { replyTo: null, body: rawText };
+  try {
+    const senderName = decodeURIComponent(meta.slice(0, sepIdx));
+    const snippet = decodeURIComponent(meta.slice(sepIdx + 1));
+    const body = rawText.slice(endIdx + 1).trimStart();
+    return { replyTo: { senderName, text: snippet }, body };
+  } catch {
+    return { replyTo: null, body: rawText };
+  }
+}
 
 interface DirectChatModalProps {
   contact: Contact | null;
@@ -130,6 +153,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
   const [isStickerCreatorOpen, setIsStickerCreatorOpen] = useState(false);
   const [stickerRefreshKey, setStickerRefreshKey] = useState(0);
   const [isContactProfileOpen, setIsContactProfileOpen] = useState(false);
+  const [replyingTo, setReplyingTo] = useState<{ id: string; senderName: string; text: string } | null>(null);
 
   // Manejo de gestos hacia atrás / Back button nativo
   useBackHandler('direct-chat-zoom', !!zoomPhoto, () => setZoomPhoto(null), 40);
@@ -520,13 +544,18 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
     const isSendingAsAdmin = isAdmin && (currentUser.pin === SUPERADMIN_PIN || currentUser.name.includes('Fundador'));
     const isEphemeral = isViewOnceSelected && !!attachedPhoto;
 
+    const rawBodyText = inputMessage.trim() || (isEphemeral ? '① Foto para ver una sola vez' : attachedPhoto ? '📷 Foto enviada' : '');
+    const finalText = replyingTo
+      ? `[REPLY:${encodeURIComponent(replyingTo.senderName)}|${encodeURIComponent(replyingTo.text.slice(0, 100))}] ${rawBodyText}`
+      : rawBodyText;
+
     const newMsg: ChatMessage = {
       id: `dm-msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       communityId: directChatId,
       senderName: isSendingAsAdmin ? 'Burbuja LGBTIQ' : currentUser.name,
       senderAvatar: isSendingAsAdmin ? '/logo.svg' : currentUser.avatar,
       senderPronouns: isSendingAsAdmin ? 'Oficial' : currentUser.pronouns,
-      text: inputMessage.trim() || (isEphemeral ? '① Foto para ver una sola vez' : attachedPhoto ? '📷 Foto enviada' : ''),
+      text: finalText,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       imageUrl: attachedPhoto || undefined,
       isViewOnce: isEphemeral,
@@ -545,6 +574,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
     setInputMessage('');
     setAttachedPhoto(null);
     setIsViewOnceSelected(false);
+    setReplyingTo(null);
 
     // Guardar en Supabase (solo columnas que existen en la tabla) y actualizar a estado 'sent' (check)
     const dbPayload: any = {
@@ -886,10 +916,17 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
             );
           }
 
+          const parsedReply = parseReplyMessage(msg.text);
+          const replyPreviewText = msg.audioUrl
+            ? '🎙️ Nota de voz'
+            : msg.imageUrl
+            ? '📷 Foto'
+            : parsedReply.body;
+
           return (
             <div
               key={msg.id}
-              className={`flex items-end gap-2 ${isMe ? 'justify-end' : 'justify-start'}`}
+              className={`group flex items-end gap-1.5 ${isMe ? 'justify-end' : 'justify-start'}`}
             >
               {!isMe && (
                 <img
@@ -902,13 +939,46 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
                 />
               )}
 
+              {isMe && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReplyingTo({
+                      id: msg.id,
+                      senderName: 'Tú',
+                      text: replyPreviewText
+                    });
+                    textareaRef.current?.focus();
+                  }}
+                  title="Responder este mensaje"
+                  className="p-1.5 rounded-full text-slate-400 hover:text-pink-500 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0 mb-1"
+                >
+                  <Reply className="w-3.5 h-3.5" />
+                </button>
+              )}
+
               <div
-                className={`max-w-[78%] rounded-2xl p-3 shadow-md ${
+                className={`max-w-[75%] rounded-2xl p-3 shadow-md ${
                   isMe
-                    ? 'bg-pink-600 text-white rounded-br-none'
+                    ? 'keep-white bg-pink-600 text-white rounded-br-none'
                     : 'bg-slate-900 border border-slate-800 text-slate-200 rounded-bl-none'
                 }`}
               >
+                {/* Cita de mensaje respondido estilo WhatsApp */}
+                {parsedReply.replyTo && (
+                  <div
+                    className={`mb-2 px-2.5 py-1.5 rounded-xl border-l-3 text-[11px] ${
+                      isMe
+                        ? 'bg-black/20 border-white/80 text-white/95'
+                        : 'bg-pink-500/10 border-pink-500 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <p className={`text-[10px] font-black truncate ${isMe ? 'text-pink-100' : 'text-pink-600 dark:text-pink-400'}`}>
+                      {parsedReply.replyTo.senderName}
+                    </p>
+                    <p className="truncate opacity-90">{parsedReply.replyTo.text}</p>
+                  </div>
+                )}
                 {/* 1. Archivo Multimedia "Ver una sola vez" */}
                 {isViewOnceMsg ? (
                   isMe ? (
@@ -1002,7 +1072,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
                     </div>
                   </div>
                 ) : (
-                  !isViewOnceMsg && <p className="text-xs leading-relaxed whitespace-pre-wrap">{msg.text}</p>
+                  !isViewOnceMsg && <p className="text-xs leading-relaxed whitespace-pre-wrap">{parsedReply.body}</p>
                 )}
 
                 {/* Pie de mensaje: Hora + Burbujita con líneas minimalistas (Reloj / Check / Sobrecito) */}
@@ -1017,6 +1087,24 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
                   )}
                 </div>
               </div>
+
+              {!isMe && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReplyingTo({
+                      id: msg.id,
+                      senderName: msg.senderName || contact.name,
+                      text: replyPreviewText
+                    });
+                    textareaRef.current?.focus();
+                  }}
+                  title="Responder este mensaje"
+                  className="p-1.5 rounded-full text-slate-400 hover:text-pink-500 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0 mb-1"
+                >
+                  <Reply className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           );
         })}
@@ -1070,6 +1158,28 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
         onOpenCreator={() => setIsStickerCreatorOpen(true)}
         onSelectSticker={handleSendSticker}
       />
+
+      {/* Barra de vista previa al responder un mensaje */}
+      {replyingTo && (
+        <div className="px-3 py-2 bg-slate-100 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 animate-in fade-in duration-150">
+          <div className="min-w-0 flex-1 pl-2.5 border-l-3 border-pink-500">
+            <p className="text-[10px] font-black text-pink-600 dark:text-pink-400 truncate">
+              Respondiendo a {replyingTo.senderName}
+            </p>
+            <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
+              {replyingTo.text}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReplyingTo(null)}
+            className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer shrink-0"
+            title="Cancelar respuesta"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Input / Barra de Envío */}
       <div className="px-2 py-2.5 sm:p-3 bg-slate-900/90 border-t border-slate-800">

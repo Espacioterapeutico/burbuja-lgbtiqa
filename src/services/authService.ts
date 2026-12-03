@@ -737,7 +737,17 @@ export const authService = {
           ...dbUpdates
         }], { onConflict: 'id' });
       } else {
-        await supabase.from('profiles').update(dbUpdates).eq('id', userId);
+        const saved = this.getSavedUser();
+        const userPin = (saved?.pin || '').toUpperCase().trim();
+        const { data: updatedRows } = await supabase
+          .from('profiles')
+          .update(dbUpdates)
+          .eq('id', userId)
+          .select('id');
+
+        if ((!updatedRows || updatedRows.length === 0) && userPin) {
+          await supabase.from('profiles').update(dbUpdates).eq('pin', userPin);
+        }
       }
     }
 

@@ -165,6 +165,36 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const [isMuted, setIsMuted] = useState(true);
   const [likedPosts, setLikedPosts] = useState<Record<string, boolean>>({});
   const [postLikeCounts, setPostLikeCounts] = useState<Record<string, number>>({});
+  const [postAllowRepostOverrides, setPostAllowRepostOverrides] = useState<Record<string, boolean>>({});
+
+  const isPostShareable = (post: CommunityPost) =>
+    postAllowRepostOverrides[post.id] !== undefined
+      ? postAllowRepostOverrides[post.id]
+      : post.allowRepost !== false;
+
+  const handleTogglePostAllowRepost = async (post: CommunityPost) => {
+    const nextAllowed = !isPostShareable(post);
+    setPostAllowRepostOverrides(prev => ({ ...prev, [post.id]: nextAllowed }));
+    setSelectedPostMetrics(prev => (prev && prev.id === post.id ? { ...prev, allowRepost: nextAllowed } : prev));
+
+    // Persistir cambio en el JSON del post guardado en Supabase chat_messages
+    const { feedCategory: _fc, rankingScore: _rs, ...cleanPost } = post as any;
+    const updatedPayload = { ...cleanPost, allowRepost: nextAllowed };
+    supabase
+      .from('chat_messages')
+      .update({ text: JSON.stringify(updatedPayload) })
+      .eq('id', post.id)
+      .then(({ error }) => {
+        if (error) console.warn('Error actualizando permiso de compartir:', error.message);
+      });
+
+    setToastNotification(
+      nextAllowed
+        ? 'Compartir habilitado para esta publicación 🔓'
+        : 'Compartir desactivado: otros usuarios no verán el botón 🔒'
+    );
+    setTimeout(() => setToastNotification(null), 3000);
+  };
   const [inputMessage, setInputMessage] = useState('');
   const [activePostIndex, setActivePostIndex] = useState(0);
 
@@ -1347,8 +1377,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     </span>
                   </button>
 
-                  {/* 3.5 Botón de Compartir en mi Historia (24h) — respeta permiso individual de reposteo */}
-                  {onSharePostToStory && post.allowRepost !== false && (
+                  {/* 3.5 Botón de Compartir en mi Historia (24h) — desaparece para otros usuarios si el autor lo desactivó */}
+                  {onSharePostToStory &&
+                    (isPostShareable(post) ||
+                      (post.creatorPin || '').toUpperCase().trim() === (currentUser.pin || '').toUpperCase().trim()) && (
                     <button
                       type="button"
                       onClick={(e) => {
@@ -2097,20 +2129,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       {/* 5. MODAL DE MÉTRICAS DE LA PUBLICACIÓN (Accedido desde los 3 punticos) */}
       {selectedPostMetrics && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="w-full max-w-sm rounded-3xl bg-slate-900 border border-slate-700 p-5 shadow-2xl space-y-4 animate-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+          <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-5 shadow-2xl space-y-4 animate-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
               <div className="flex items-center gap-2">
-                <div className="p-2 rounded-xl bg-pink-950/60 text-pink-400 border border-pink-800/40">
+                <div className="p-2 rounded-xl bg-pink-100 dark:bg-pink-950/60 text-pink-600 dark:text-pink-400 border border-pink-200 dark:border-pink-800/40">
                   <BarChart2 className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-sm text-white">Métricas de la Publicación</h3>
-                  <p className="text-[11px] text-slate-400">Herramientas para creadores de contenido</p>
+                  <h3 className="font-bold text-sm text-slate-900 dark:text-white">Métricas de la Publicación</h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Herramientas para creadores de contenido</p>
                 </div>
               </div>
               <button
                 onClick={() => setSelectedPostMetrics(null)}
-                className="p-1.5 rounded-full text-slate-400 hover:text-white bg-slate-800"
+                className="p-1.5 rounded-full text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white bg-slate-100 dark:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2118,88 +2150,145 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
             {/* Fila de Datos Clave */}
             <div className="grid grid-cols-2 gap-2.5">
-              <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800">
-                <span className="text-[10px] text-slate-400 block mb-0.5">⏱️ Permanencia Promedio</span>
-                <span className="text-lg font-black text-white font-mono">
+              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                <span className="text-[10px] text-slate-500 dark:text-slate-400 block mb-0.5">⏱️ Permanencia Promedio</span>
+                <span className="text-lg font-black text-slate-900 dark:text-white font-mono">
                   {selectedPostMetrics.avgWatchTimeSeconds || 6.4}s
                 </span>
-                <span className="text-[9px] text-emerald-400 block mt-0.5 font-medium">
+                <span className="text-[9px] text-emerald-600 dark:text-emerald-400 block mt-0.5 font-medium">
                   +18% sobre la media
                 </span>
               </div>
 
-              <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800">
-                <span className="text-[10px] text-slate-400 block mb-0.5">📈 Tasa de Retención</span>
-                <span className="text-lg font-black text-cyan-300 font-mono">
+              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                <span className="text-[10px] text-slate-500 dark:text-slate-400 block mb-0.5">📈 Tasa de Retención</span>
+                <span className="text-lg font-black text-cyan-600 dark:text-cyan-300 font-mono">
                   {Math.round((selectedPostMetrics.retentionRate || 0.88) * 100)}%
                 </span>
-                <span className="text-[9px] text-slate-400 block mt-0.5">
+                <span className="text-[9px] text-slate-500 dark:text-slate-400 block mt-0.5">
                   Vieron el post completo
                 </span>
               </div>
             </div>
 
             {/* Clasificación en el Algoritmo */}
-            <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1">
+              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
                 Distribución en el Feed Comunitario
               </span>
               <div className="flex items-center gap-2">
                 {selectedPostMetrics.feedCategory === 'fresh_discovery' ? (
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-cyan-300">
-                    <Compass className="w-4 h-4 text-cyan-400" />
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-cyan-600 dark:text-cyan-300">
+                    <Compass className="w-4 h-4 text-cyan-500 dark:text-cyan-400" />
                     <span>Descubrimiento Fresco (25% del feed)</span>
                   </div>
                 ) : (
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-pink-300">
-                    <Flame className="w-4 h-4 text-rose-400" />
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-pink-600 dark:text-pink-300">
+                    <Flame className="w-4 h-4 text-rose-500 dark:text-rose-400" />
                     <span>Alta Interacción (75% del feed)</span>
                   </div>
                 )}
               </div>
-              <p className="text-[11px] text-slate-400 leading-snug">
+              <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug">
                 El sistema impulsa publicaciones auténticas garantizando que el 25% del feed sea contenido nuevo de creadores emergentes.
               </p>
             </div>
 
             {/* Interacciones acumuladas */}
-            <div className="flex items-center justify-around py-2.5 px-3 rounded-2xl bg-slate-800/60 border border-slate-700 text-center">
+            <div className="flex items-center justify-around py-2.5 px-3 rounded-2xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-center">
               <div>
-                <span className="text-sm font-black text-white block">
+                <span className="text-sm font-black text-slate-900 dark:text-white block">
                   {selectedPostMetrics.likes + (postLikeCounts[selectedPostMetrics.id] || 0)}
                 </span>
-                <span className="text-[10px] text-slate-400">Me gusta</span>
+                <span className="text-[10px] text-slate-500 dark:text-slate-400">Me gusta</span>
               </div>
-              <div className="w-px h-6 bg-slate-700" />
+              <div className="w-px h-6 bg-slate-300 dark:bg-slate-700" />
               <div>
-                <span className="text-sm font-black text-white block">
+                <span className="text-sm font-black text-slate-900 dark:text-white block">
                   {(postComments[selectedPostMetrics.id] || []).length + selectedPostMetrics.commentsCount}
                 </span>
-                <span className="text-[10px] text-slate-400">Comentarios</span>
+                <span className="text-[10px] text-slate-500 dark:text-slate-400">Comentarios</span>
               </div>
-              <div className="w-px h-6 bg-slate-700" />
+              <div className="w-px h-6 bg-slate-300 dark:bg-slate-700" />
               <div>
-                <span className="text-sm font-black text-white block">
+                <span className="text-sm font-black text-slate-900 dark:text-white block">
                   {savedPosts[selectedPostMetrics.id] ? 1 : 0}
                 </span>
-                <span className="text-[10px] text-slate-400">Guardados</span>
+                <span className="text-[10px] text-slate-500 dark:text-slate-400">Guardados</span>
               </div>
             </div>
 
-            {/* Acciones */}
-            <div className="space-y-2 pt-1">
+            {/* Control del autor para habilitar/deshabilitar compartir esta publicación */}
+            {((selectedPostMetrics.creatorPin || '').toUpperCase().trim() === (currentUser.pin || '').toUpperCase().trim() ||
+              authService.isSuperadmin(currentUser)) && (
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedPostMetrics(null);
-                  setToastNotification('Enlace copiado al portapapeles 🔗');
-                  setTimeout(() => setToastNotification(null), 3000);
-                }}
-                className="w-full py-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-bold text-xs shadow-md transition-all active:scale-95 flex items-center justify-center gap-2"
+                onClick={() => handleTogglePostAllowRepost(selectedPostMetrics)}
+                className={`w-full p-3 rounded-2xl border flex items-center justify-between gap-2 text-left transition-all cursor-pointer ${
+                  isPostShareable(selectedPostMetrics)
+                    ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-500/40'
+                    : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-500/40'
+                }`}
               >
-                <Share2 className="w-3.5 h-3.5" />
-                <span>Compartir Publicación</span>
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-slate-900 dark:text-white">
+                    {isPostShareable(selectedPostMetrics) ? '🔓 Se puede compartir' : '🔒 Compartir desactivado'}
+                  </p>
+                  <p className="text-[10px] text-slate-600 dark:text-slate-400">
+                    {isPostShareable(selectedPostMetrics)
+                      ? 'Otros usuarios ven el botón de compartir'
+                      : 'Botón de compartir oculto para otros usuarios'}
+                  </p>
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded-full text-[10px] font-black shrink-0 keep-white ${
+                    isPostShareable(selectedPostMetrics) ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'
+                  }`}
+                >
+                  {isPostShareable(selectedPostMetrics) ? 'Activo' : 'Oculto'}
+                </span>
               </button>
+            )}
+
+            {/* Acciones */}
+            <div className="space-y-2 pt-1">
+              {(isPostShareable(selectedPostMetrics) ||
+                (selectedPostMetrics.creatorPin || '').toUpperCase().trim() === (currentUser.pin || '').toUpperCase().trim()) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedPostMetrics(null);
+                    setToastNotification('Enlace copiado al portapapeles 🔗');
+                    setTimeout(() => setToastNotification(null), 3000);
+                  }}
+                  className="keep-white w-full py-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-bold text-xs shadow-md transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>Compartir Publicación</span>
+                </button>
+              )}
+
+              {/* Eliminar publicación (solo autor o Superadmin, dentro de los 3 punticos) */}
+              {onDeletePost &&
+                ((selectedPostMetrics.creatorPin || '').toUpperCase().trim() === (currentUser.pin || '').toUpperCase().trim() ||
+                  authService.isSuperadmin(currentUser)) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm('¿Eliminar esta publicación de la comunidad?')) {
+                        const idToDelete = selectedPostMetrics.id;
+                        setSelectedPostMetrics(null);
+                        onDeletePost(idToDelete, selectedCommunity.id);
+                        setToastNotification('Publicación eliminada 🗑️');
+                        setTimeout(() => setToastNotification(null), 2600);
+                      }
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-500/40 text-rose-600 dark:text-rose-300 font-bold text-xs transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Eliminar Publicación</span>
+                  </button>
+                )}
             </div>
           </div>
         </div>

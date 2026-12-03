@@ -183,9 +183,13 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const voiceTimerRef = useRef<any>(null);
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const lastScrolledMsgIdRef = useRef<string | null>(null);
+  const hasDoneInitialScrollRef = useRef<boolean>(false);
+  const isClearingChatRef = useRef<boolean>(false);
+  const clearedAtMsRef = useRef<number>(0);
   const [peerReadAtMs, setPeerReadAtMs] = useState<number>(0);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<BlobPart[]>([]);
@@ -218,6 +222,18 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
   useEffect(() => {
     if (!directChatId) return;
 
+    // Reiniciar estado de scroll inicial al abrir/cambiar de conversación
+    hasDoneInitialScrollRef.current = false;
+    lastScrolledMsgIdRef.current = null;
+
+    // Cargar marca de tiempo del último "Vaciar chat" si existe
+    try {
+      const savedClearedAt = Number(localStorage.getItem(`burbuja_dm_cleared_${directChatId}`) || '0');
+      clearedAtMsRef.current = Number.isFinite(savedClearedAt) ? savedClearedAt : 0;
+    } catch {
+      clearedAtMsRef.current = 0;
+    }
+
     // 1. Cargar desde LocalStorage para respuesta instantánea
     try {
       const saved = localStorage.getItem(`burbuja_dm_${directChatId}`);
@@ -225,20 +241,36 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
         const parsed: ChatMessage[] = JSON.parse(saved);
         if (parsed.length > 0) {
           setChatList(parsed);
+        } else {
+          setChatList([]);
         }
+      } else {
+        setChatList([]);
       }
     } catch {}
 
     // 2. Función reutilizable para sincronizar historial real desde Supabase
     const fetchLatestFromSupabase = () => {
+      if (isClearingChatRef.current) return;
+      const fetchStartedAt = Date.now();
+      const clearedAtSnapshot = clearedAtMsRef.current;
+
       supabase
         .from('chat_messages')
         .select('*')
         .eq('community_id', directChatId)
         .order('created_at', { ascending: true })
         .then(({ data, error }) => {
-          if (!error && data && data.length > 0) {
-            const mapped: ChatMessage[] = data.map((m: any) => {
+          // Descartar respuestas obsoletas si el usuario vació el chat mientras el request estaba en vuelo
+          if (isClearingChatRef.current || clearedAtMsRef.current > fetchStartedAt || clearedAtMsRef.current !== clearedAtSnapshot) {
+            return;
+          }
+          if (!error && data) {
+            const visibleRows = clearedAtSnapshot > 0
+              ? data.filter((m: any) => !m.created_at || new Date(m.created_at).getTime() > clearedAtSnapshot)
+              : data;
+
+            const mapped: ChatMessage[] = visibleRows.map((m: any) => {
               const isIncomingZump = !!m.is_zump || m.text === '⚡ ¡ZUMBIDO!';
               const isViewOnce = !!m.is_view_once || (m.image_url && m.image_url.startsWith('view_once:')) || (m.text && m.text.startsWith('[VIEW_ONCE]'));
               const cleanImageUrl = m.image_url?.startsWith('view_once:') ? m.image_url.replace('view_once:', '') : m.image_url;
@@ -263,7 +295,11 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
             });
             setChatList(mapped);
             try {
-              localStorage.setItem(`burbuja_dm_${directChatId}`, JSON.stringify(mapped));
+              if (mapped.length > 0) {
+                localStorage.setItem(`burbuja_dm_${directChatId}`, JSON.stringify(mapped));
+              } else {
+                localStorage.removeItem(`burbuja_dm_${directChatId}`);
+              }
               const cleanMyPin = currentUser.pin.toUpperCase().trim();
               const stored = localStorage.getItem(`burbuja_dm_last_read_${cleanMyPin}`);
               const lastReadMap = stored ? JSON.parse(stored) : {};
@@ -378,14 +414,40 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
     };
   }, [directChatId]);
 
-  // Scroll automático SOLO cuando cambia el último mensaje (evita bajar cuando el usuario sube a leer)
+  // Posicionamiento inteligente de scroll:
+  // 1) Al abrir el chat: salta INSTANTÁNEAMENTE al último mensaje (sin arrastrarse desde arriba).
+  // 2) Al llegar nuevos mensajes: solo baja si los enviaste tú o ya estás cerca del final (nunca te baja si subiste a leer).
   useEffect(() => {
-    const lastId = chatList.length > 0 ? chatList[chatList.length - 1].id : null;
-    if (lastId && lastId !== lastScrolledMsgIdRef.current) {
+    const container = messagesContainerRef.current;
+    const lastMsg = chatList.length > 0 ? chatList[chatList.length - 1] : null;
+    const lastId = lastMsg ? lastMsg.id : null;
+
+    if (!lastId || !container) return;
+
+    if (!hasDoneInitialScrollRef.current) {
+      hasDoneInitialScrollRef.current = true;
       lastScrolledMsgIdRef.current = lastId;
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      // Salto instantáneo al fondo (sin animación smooth desde arriba)
+      requestAnimationFrame(() => {
+        if (messagesContainerRef.current) {
+          messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
+        }
+      });
+      return;
     }
-  }, [chatList]);
+
+    if (lastId !== lastScrolledMsgIdRef.current) {
+      lastScrolledMsgIdRef.current = lastId;
+      const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
+      const isMyNewMessage =
+        lastMsg?.senderName === currentUser.name ||
+        (isAdmin && lastMsg?.senderName === 'Burbuja LGBTIQ');
+
+      if (isMyNewMessage || distanceFromBottom < 140) {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      }
+    }
+  }, [chatList, currentUser.name, isAdmin]);
 
   // Auto-ajustar altura del textarea conforme el usuario escribe (hasta ~5 líneas)
   useEffect(() => {
@@ -787,9 +849,15 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
     if (!window.confirm(`¿Estás seguro de que deseas vaciar todos los mensajes de este chat con ${contact.name}?`)) {
       return;
     }
+    const nowMs = Date.now();
+    isClearingChatRef.current = true;
+    clearedAtMsRef.current = nowMs;
+    lastScrolledMsgIdRef.current = null;
+
     setChatList([]);
     try {
       localStorage.removeItem(`burbuja_dm_${directChatId}`);
+      localStorage.setItem(`burbuja_dm_cleared_${directChatId}`, String(nowMs));
     } catch {}
 
     try {
@@ -799,6 +867,11 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
         .eq('community_id', directChatId);
     } catch (e) {
       console.warn('Error al vaciar chat en Supabase:', e);
+    } finally {
+      // Pequeña espera para asegurar que ningún poll concurrente traiga datos viejos
+      window.setTimeout(() => {
+        isClearingChatRef.current = false;
+      }, 600);
     }
   };
 
@@ -986,7 +1059,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
       </div>
 
       {/* Cuerpo de Mensajes */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-3">
+      <div ref={messagesContainerRef} className="flex-1 overflow-y-auto p-4 space-y-3">
         {/* Banner de Cifrado y Consentimiento */}
         <div className="text-center py-2">
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-[11px] text-slate-400">

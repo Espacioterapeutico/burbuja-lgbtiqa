@@ -33,6 +33,8 @@ import { Logo } from './components/Logo';
 import { ApkDownloadModal } from './components/ApkDownloadModal';
 import { AdminBottomMenu } from './components/AdminBottomMenu';
 import { BroadcastModal } from './components/BroadcastModal';
+import { NotificationsDrawer, type ActivityNotification } from './components/NotificationsDrawer';
+import { Bell } from 'lucide-react';
 import { BubbleStatusNotificationContainer, type StatusNotificationItem } from './components/BubbleStatusNotification';
 import { decodeStatusFromDb, encodeStatusForDb } from './components/StatusBadge';
 import { PushPermissionBanner } from './components/PushPermissionBanner';
@@ -1145,6 +1147,58 @@ export function App() {
           const cleanMyPin = currentUser.pin.toUpperCase().trim();
           const unhyphenMyPin = cleanMyPin.replace(/[^A-Z0-9]/g, '');
 
+          if (m && m.community_id && m.community_id.startsWith('post_like_')) {
+            const likedPostId = m.community_id.slice('post_like_'.length);
+            const actorPin = String(m.sender_pronouns || '').toUpperCase().trim();
+            const targetPost = postsRef.current.find(p => p.id === likedPostId);
+            const isMyPost =
+              targetPost &&
+              String(targetPost.creatorPin || '').toUpperCase().trim() === cleanMyPin;
+            if (isMyPost && actorPin !== cleanMyPin && m.sender_name !== currentUser.name) {
+              triggerMsnToast({
+                id: `toast-like-${Date.now()}`,
+                title: '❤️ Nuevo like en tu post',
+                message: `${m.sender_name || 'Alguien'} le dio like a tu publicación.`,
+                avatar: m.sender_avatar || '/logo.svg'
+              });
+            }
+            return;
+          }
+
+          if (m && m.community_id && m.community_id.startsWith('post_comment_')) {
+            const commentedPostId = m.community_id.slice('post_comment_'.length);
+            const actorPin = String(m.sender_pronouns || '').toUpperCase().trim();
+            const targetPost = postsRef.current.find(p => p.id === commentedPostId);
+            const isMyPost =
+              targetPost &&
+              String(targetPost.creatorPin || '').toUpperCase().trim() === cleanMyPin;
+            if (isMyPost && actorPin !== cleanMyPin && m.sender_name !== currentUser.name) {
+              const snippet = String(m.text || '').trim().slice(0, 70);
+              triggerMsnToast({
+                id: `toast-comment-${Date.now()}`,
+                title: '💬 Nuevo comentario en tu post',
+                message: `${m.sender_name || 'Alguien'} comentó: "${snippet}"`,
+                avatar: m.sender_avatar || '/logo.svg'
+              });
+            }
+            return;
+          }
+
+          if (m && m.community_id && m.community_id.startsWith('story_react_')) {
+            const reactedStoryId = m.community_id.slice('story_react_'.length);
+            const actorPin = String(m.sender_pronouns || '').toUpperCase().trim();
+            const isMyStory = myStoriesRef.current.some(s => s.id === reactedStoryId);
+            if (isMyStory && actorPin !== cleanMyPin && m.sender_name !== currentUser.name) {
+              triggerMsnToast({
+                id: `toast-story-react-${Date.now()}`,
+                title: '✨ Reacción en tu historia',
+                message: `${m.sender_name || 'Alguien'} reaccionó a tu historia con ${m.text || '💖'}`,
+                avatar: m.sender_avatar || '/logo.svg'
+              });
+            }
+            return;
+          }
+
           if (m && m.community_id && m.community_id.startsWith('post_')) {
             try {
               const incomingPost = JSON.parse(m.text) as CommunityPost;
@@ -1375,15 +1429,86 @@ export function App() {
   // WLM Nudge / Zump State
   const [isZumping, setIsZumping] = useState(false);
 
+  // Centro de notificaciones / actualizaciones (campanita en burbuja)
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [activityNotifications, setActivityNotifications] = useState<ActivityNotification[]>([]);
+  const postsRef = useRef<CommunityPost[]>([]);
+  const myStoriesRef = useRef<StoryItem[]>([]);
+
+  useEffect(() => {
+    postsRef.current = posts;
+  }, [posts]);
+
+  useEffect(() => {
+    myStoriesRef.current = myStories;
+  }, [myStories]);
+
+  useEffect(() => {
+    if (!currentUser?.pin) return;
+    try {
+      const saved = localStorage.getItem(`burbuja_activity_${currentUser.pin.toUpperCase()}`);
+      if (saved) setActivityNotifications(JSON.parse(saved));
+      else setActivityNotifications([]);
+    } catch {
+      setActivityNotifications([]);
+    }
+  }, [currentUser?.pin]);
+
+  const recordActivityNotification = (
+    kind: ActivityNotification['kind'],
+    title: string,
+    message: string,
+    avatar?: string
+  ) => {
+    const newItem: ActivityNotification = {
+      id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      kind,
+      title,
+      message,
+      avatar,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      read: false
+    };
+    setActivityNotifications((prev) => {
+      const next = [newItem, ...prev].slice(0, 40);
+      try {
+        if (currentUser?.pin) {
+          localStorage.setItem(`burbuja_activity_${currentUser.pin.toUpperCase()}`, JSON.stringify(next));
+        }
+      } catch {}
+      return next;
+    });
+  };
+
   const isDetoxActive = currentUser?.status === 'desconectado';
 
   const triggerMsnToast = (toast: MSNToast) => {
+    // Registrar automáticamente actualizaciones relevantes en la campanita
+    if (toast.id.startsWith('toast-like-')) {
+      recordActivityNotification('like', toast.title, toast.message, toast.avatar);
+    } else if (toast.id.startsWith('toast-comment-')) {
+      recordActivityNotification('comment', toast.title, toast.message, toast.avatar);
+    } else if (toast.id.startsWith('toast-story-react-')) {
+      recordActivityNotification('story_reaction', toast.title, toast.message, toast.avatar);
+    } else if (toast.id.startsWith('toast-incoming-req-')) {
+      recordActivityNotification('request', toast.title, toast.message, toast.avatar);
+    } else if (toast.id.startsWith('toast-comm-inv-')) {
+      recordActivityNotification('invite', toast.title, toast.message, toast.avatar);
+    } else if (toast.id.startsWith('toast-birthday-')) {
+      recordActivityNotification('birthday', toast.title, toast.message, toast.avatar);
+    } else if (toast.id.startsWith('toast-status-')) {
+      recordActivityNotification('status', toast.title, toast.message, toast.avatar);
+    }
+
     // Si el usuario está en modo Detox / Desconectado, silenciar notificaciones entrantes
     if (
       isDetoxActive &&
       (toast.id.startsWith('toast-dm-') ||
         toast.id.startsWith('toast-incoming-req-') ||
         toast.id.startsWith('toast-comm-inv-') ||
+        toast.id.startsWith('toast-like-') ||
+        toast.id.startsWith('toast-comment-') ||
+        toast.id.startsWith('toast-story-react-') ||
         toast.id.startsWith('toast-fcm-') ||
         toast.id.startsWith('toast-push-'))
     ) {
@@ -3118,12 +3243,40 @@ export function App() {
         } pt-[max(env(safe-area-inset-top,0px),0.5rem)] px-4 py-2.5`}>
           <div className="max-w-md mx-auto flex items-center justify-between">
             <Logo size="sm" />
+
+            {/* Campanita dentro de una burbuja iridiscente para ver actualizaciones */}
+            {(() => {
+              const unreadActivity = activityNotifications.filter(n => !n.read).length;
+              return (
+                <button
+                  type="button"
+                  onClick={() => setIsNotificationsOpen(true)}
+                  title="Ver actualizaciones y notificaciones"
+                  className="relative w-10 h-10 rounded-full flex items-center justify-center transition-transform active:scale-90 cursor-pointer border border-sky-300/70 dark:border-pink-400/40 shadow-[0_4px_16px_rgba(236,72,153,0.18),inset_0_2px_6px_rgba(255,255,255,0.85)]"
+                  style={{
+                    background:
+                      theme === 'light'
+                        ? 'radial-gradient(circle at 28% 25%, rgba(255,255,255,0.96) 0%, rgba(224,242,254,0.82) 52%, rgba(245,208,254,0.72) 100%)'
+                        : 'radial-gradient(circle at 28% 25%, rgba(255,255,255,0.22) 0%, rgba(56,189,248,0.18) 50%, rgba(236,72,153,0.24) 100%)'
+                  }}
+                >
+                  {/* Brillo de burbuja */}
+                  <span className="pointer-events-none absolute top-1.5 left-2 w-2.5 h-1.5 rounded-full bg-white/80 rotate-[-28deg]" />
+                  <Bell className={`w-4 h-4 ${unreadActivity > 0 ? 'text-pink-600 dark:text-pink-300 animate-pulse' : 'text-slate-700 dark:text-slate-200'}`} />
+                  {unreadActivity > 0 && (
+                    <span className="keep-white absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-gradient-to-r from-pink-600 to-purple-600 text-white text-[9px] font-black flex items-center justify-center shadow-md ring-2 ring-white dark:ring-slate-950">
+                      {unreadActivity > 9 ? '9+' : unreadActivity}
+                    </span>
+                  )}
+                </button>
+              );
+            })()}
           </div>
         </header>
       )}
 
       {/* Contenedor de Vistas Principales */}
-      <main className="flex-1 max-w-md w-full mx-auto px-3.5 sm:px-4 pt-3 pb-6">
+      <main className="flex-1 max-w-md w-full mx-auto px-3.5 sm:px-4 pt-3 pb-24">
         {!isLoggedIn ? (
           <div className="py-12 px-4 text-center space-y-6">
             <div className="flex justify-center">
@@ -3454,6 +3607,49 @@ export function App() {
         isOpen={isBroadcastModalOpen}
         onClose={() => setIsBroadcastModalOpen(false)}
         onSendBroadcast={handleSendBroadcast}
+      />
+
+      {/* Centro de Actualizaciones y Notificaciones (Campanita en Burbuja) */}
+      <NotificationsDrawer
+        isOpen={isNotificationsOpen}
+        onClose={() => setIsNotificationsOpen(false)}
+        notifications={activityNotifications}
+        onMarkAllRead={() => {
+          setActivityNotifications((prev) => {
+            const next = prev.map((n) => ({ ...n, read: true }));
+            try {
+              if (currentUser?.pin) {
+                localStorage.setItem(`burbuja_activity_${currentUser.pin.toUpperCase()}`, JSON.stringify(next));
+              }
+            } catch {}
+            return next;
+          });
+        }}
+        onClearAll={() => {
+          setActivityNotifications([]);
+          try {
+            if (currentUser?.pin) {
+              localStorage.removeItem(`burbuja_activity_${currentUser.pin.toUpperCase()}`);
+            }
+          } catch {}
+        }}
+        onSelectNotification={(item) => {
+          setActivityNotifications((prev) => {
+            const next = prev.map((n) => (n.id === item.id ? { ...n, read: true } : n));
+            try {
+              if (currentUser?.pin) {
+                localStorage.setItem(`burbuja_activity_${currentUser.pin.toUpperCase()}`, JSON.stringify(next));
+              }
+            } catch {}
+            return next;
+          });
+          setIsNotificationsOpen(false);
+          if (item.kind === 'request') {
+            setActiveTab('contactos');
+          } else if (item.kind === 'like' || item.kind === 'comment' || item.kind === 'invite') {
+            setActiveTab('comunidades');
+          }
+        }}
       />
 
       {/* Aviso flotante nativo: Presiona atrás otra vez para salir */}

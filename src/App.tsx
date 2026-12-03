@@ -205,6 +205,24 @@ export function App() {
     };
   }, [isLoggedIn, currentUser.id, currentUser.pin]);
 
+  // Detectar enlace compartido (?pin=XXXX) al abrir la app para vincular contacto al instante
+  useEffect(() => {
+    if (!isLoggedIn || typeof window === 'undefined') return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const pinParam = (params.get('pin') || params.get('addPin') || '').trim().toUpperCase();
+      if (pinParam && pinParam !== currentUser.pin.toUpperCase().trim()) {
+        setInitialAddContactPin(pinParam);
+        setIsAddContactOpen(true);
+        params.delete('pin');
+        params.delete('addPin');
+        const cleanQuery = params.toString();
+        const nextUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+      }
+    } catch {}
+  }, [isLoggedIn, currentUser.pin]);
+
   // Communities & Posts: hidratación instantánea desde caché local (stale-while-revalidate)
   // para que al abrir la app TODO aparezca de inmediato y se actualice en segundo plano
   const [communities, setCommunities] = useState<Community[]>(() => {
@@ -260,6 +278,7 @@ export function App() {
   // Modals state
   const [isSharePINOpen, setIsSharePINOpen] = useState(false);
   const [isAddContactOpen, setIsAddContactOpen] = useState(false);
+  const [initialAddContactPin, setInitialAddContactPin] = useState<string>('');
   const [isCreateStoryOpen, setIsCreateStoryOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [selectedStoryContact, setSelectedStoryContact] = useState<Contact | null>(null);
@@ -3879,7 +3898,11 @@ export function App() {
         onOpenSharePIN={() => setIsSharePINOpen(true)}
         onCloseProfile={() => setIsProfileOpen(false)}
         onCloseSharePIN={() => setIsSharePINOpen(false)}
-        onCloseAddContact={() => setIsAddContactOpen(false)}
+        onCloseAddContact={() => {
+          setIsAddContactOpen(false);
+          setInitialAddContactPin('');
+        }}
+        initialAddContactPin={initialAddContactPin}
         onAddContact={handleAddContact}
         onCloseStoryViewer={() => setSelectedStoryContact(null)}
         onCloseCreateStory={() => {

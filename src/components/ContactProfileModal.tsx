@@ -1,5 +1,6 @@
-import React from 'react';
-import { X, MessageCircle, MapPin, Music, Sparkles, ShieldCheck } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { X, MessageCircle, MapPin, Music, Sparkles, ShieldCheck, QrCode, Copy, Check } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import type { Contact } from '../types';
 import { getStatusConfig } from './StatusBadge';
 import { SUPERADMIN_PIN } from '../services/authService';
@@ -20,6 +21,16 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
   onOpenChat,
   onViewStory,
 }) => {
+  const [showQr, setShowQr] = useState(false);
+  const [copiedPin, setCopiedPin] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setShowQr(false);
+      setCopiedPin(false);
+    }
+  }, [isOpen, contact?.id]);
+
   useBackHandler('contact-profile-modal', isOpen, onClose, 35);
 
   if (!isOpen || !contact) return null;
@@ -131,6 +142,40 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
             )}
           </div>
 
+          {/* Panel desplegable de QR del contacto para mostrar a otra persona */}
+          {showQr && contact.pin && (
+            <div className="mt-3.5 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-pink-200 dark:border-pink-500/40 text-center space-y-2 animate-in fade-in zoom-in-95 duration-150">
+              <p className="text-[11px] font-black text-pink-600 dark:text-pink-400">
+                Escanea para agregar a {contact.name}
+              </p>
+              <div className="inline-block p-2.5 bg-white rounded-2xl border border-slate-200 shadow-sm">
+                <QRCodeSVG
+                  value={`https://burbuja-lgbtiqa.vercel.app/?pin=${encodeURIComponent(contact.pin)}`}
+                  size={148}
+                  level="H"
+                  includeMargin={false}
+                />
+              </div>
+              <div className="flex items-center justify-center gap-2">
+                <span className="text-xs font-mono font-black text-slate-900 dark:text-white tracking-widest">
+                  {contact.pin}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(contact.pin);
+                    setCopiedPin(true);
+                    setTimeout(() => setCopiedPin(false), 1800);
+                  }}
+                  className="p-1 rounded-lg bg-pink-600 text-white cursor-pointer"
+                  title="Copiar PIN"
+                >
+                  {copiedPin ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Botones de acción */}
           <div className="mt-4 flex items-center gap-2">
             {onOpenChat && (
@@ -144,6 +189,21 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
               >
                 <MessageCircle className="w-4 h-4" />
                 <span>Enviar mensaje</span>
+              </button>
+            )}
+            {contact.pin && (
+              <button
+                type="button"
+                onClick={() => setShowQr((prev) => !prev)}
+                className={`py-2.5 px-3.5 rounded-2xl border text-xs font-bold flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer ${
+                  showQr
+                    ? 'bg-pink-600 border-pink-500 text-white keep-white'
+                    : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-white'
+                }`}
+                title="Mostrar código QR de este perfil"
+              >
+                <QrCode className="w-4 h-4" />
+                <span>QR</span>
               </button>
             )}
             {hasStories && onViewStory && (

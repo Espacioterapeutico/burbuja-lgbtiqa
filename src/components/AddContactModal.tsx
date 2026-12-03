@@ -28,6 +28,21 @@ interface AddContactModalProps {
   contacts?: Contact[];
   onSendConnectionRequest?: (target: Contact, introMessage: string) => void;
   isAdmin?: boolean;
+  initialPin?: string;
+}
+
+function extractPinFromQrValue(rawValue: string): string | null {
+  const trimmed = (rawValue || '').trim();
+  if (!trimmed) return null;
+  try {
+    const parsedUrl = new URL(trimmed);
+    const paramPin = parsedUrl.searchParams.get('pin') || parsedUrl.searchParams.get('addPin');
+    if (paramPin) return paramPin.trim().toUpperCase();
+  } catch {
+    // No es URL, intentar patrón de PIN directo
+  }
+  const match = trimmed.toUpperCase().match(/\bB[A-Z]-?[A-Z0-9]{4,6}\b/);
+  return match ? match[0] : null;
 }
 
 export const AddContactModal: React.FC<AddContactModalProps> = ({
@@ -38,7 +53,8 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
   currentUser,
   contacts = [],
   onSendConnectionRequest,
-  isAdmin = false
+  isAdmin = false,
+  initialPin = ''
 }) => {
   const [pinInput, setPinInput] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -113,13 +129,63 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
     };
   }, [mode, isOpen]);
 
-  // Bind video element when stream is ready
+  // Bind video element when stream is ready + Escaneo real de códigos QR en vivo (BarcodeDetector)
   useEffect(() => {
     if (videoRef.current && cameraStream) {
       videoRef.current.srcObject = cameraStream;
       videoRef.current.play().catch(() => {});
     }
-  }, [cameraStream]);
+
+    if (!cameraStream || mode !== 'qr' || !isOpen) return;
+
+    const DetectorCtor = (window as any).BarcodeDetector;
+    if (!DetectorCtor) return;
+
+    let stopped = false;
+    let detector: any = null;
+    try {
+      detector = new DetectorCtor({ formats: ['qr_code'] });
+    } catch {
+      return;
+    }
+
+    const scanInterval = window.setInterval(async () => {
+      if (stopped || !videoRef.current || videoRef.current.readyState < 2) return;
+      try {
+        const codes = await detector.detect(videoRef.current);
+        if (codes && codes.length > 0) {
+          const rawVal = String(codes[0].rawValue || '');
+          const extracted = extractPinFromQrValue(rawVal);
+          if (extracted) {
+            stopped = true;
+            window.clearInterval(scanInterval);
+            stopCamera();
+            setMode('pin');
+            setPinInput(extracted);
+            searchProfileByPin(extracted);
+          }
+        }
+      } catch {
+        // Ignorar frames no legibles
+      }
+    }, 350);
+
+    return () => {
+      stopped = true;
+      window.clearInterval(scanInterval);
+    };
+  }, [cameraStream, mode, isOpen]);
+
+  // Si se abrió el modal desde un enlace QR (?pin=XXXX), buscar automáticamente
+  useEffect(() => {
+    if (isOpen && initialPin && initialPin.trim()) {
+      const clean = initialPin.trim().toUpperCase();
+      setMode('pin');
+      setPinInput(clean);
+      searchProfileByPin(clean);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, initialPin]);
 
   if (!isOpen) return null;
 
@@ -276,13 +342,34 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
     setAdminDirectAdded(true);
   };
 
-  const handleCaptureQrImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleCaptureQrImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
-    // Si la imagen tiene un nombre con el PIN o el usuario la sube, intentamos detectar
-    // o pedimos confirmación del PIN escaneado
-    setError('Foto de QR recibida. Si tu dispositivo no pudo decodificar el código automáticamente, por favor ingresa el PIN del usuario en la pestaña "Por PIN".');
+    const DetectorCtor = (window as any).BarcodeDetector;
+    if (DetectorCtor) {
+      try {
+        const bitmap = await createImageBitmap(file);
+        const detector = new DetectorCtor({ formats: ['qr_code'] });
+        const codes = await detector.detect(bitmap);
+        bitmap.close?.();
+        if (codes && codes.length > 0) {
+          const extracted = extractPinFromQrValue(String(codes[0].rawValue || ''));
+          if (extracted) {
+            stopCamera();
+            setMode('pin');
+            setPinInput(extracted);
+            searchProfileByPin(extracted);
+            return;
+          }
+        }
+      } catch {
+        // continuar al mensaje de respaldo
+      }
+    }
+
+    setError('No pudimos leer un código QR de Burbuja en esa imagen. Prueba acercando el QR a la cámara o escribe el PIN en la pestaña "Por PIN".');
   };
 
   return (

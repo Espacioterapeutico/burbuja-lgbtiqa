@@ -342,6 +342,16 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               </button>
             </div>
 
+            {/* Botón directo: Compartir Perfil (Tarjeta PNG con QR, PIN y enlace) */}
+            <button
+              type="button"
+              onClick={onOpenSharePIN}
+              className="keep-white mt-2.5 w-full py-2.5 px-4 rounded-2xl bg-gradient-to-r from-pink-600 via-purple-600 to-cyan-600 hover:brightness-110 text-white text-xs font-black flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <Share2 className="w-4 h-4" />
+              <span>Compartir Perfil (PNG / QR / Enlace)</span>
+            </button>
+
             {/* ID Único de Usuario (Enrutamiento Seguro en Base de Datos) */}
             <div 
               className="flex items-center justify-between px-3.5 py-2 rounded-2xl border shadow-inner mt-2"

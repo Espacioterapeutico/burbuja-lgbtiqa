@@ -57,6 +57,7 @@ interface GlobalModalsProps {
   onCloseProfile: () => void;
   onCloseSharePIN: () => void;
   onCloseAddContact: () => void;
+  initialAddContactPin?: string;
   onAddContact: (contact: Contact) => void;
   onCloseStoryViewer: () => void;
   onCloseCreateStory: () => void;
@@ -133,6 +134,7 @@ export const GlobalModals: React.FC<GlobalModalsProps> = ({
   onCloseProfile,
   onCloseSharePIN,
   onCloseAddContact,
+  initialAddContactPin,
   onAddContact,
   onCloseStoryViewer,
   onCloseCreateStory,
@@ -198,6 +200,7 @@ export const GlobalModals: React.FC<GlobalModalsProps> = ({
       <AddContactModal
         isOpen={isAddContactOpen}
         onClose={onCloseAddContact}
+        initialPin={initialAddContactPin}
         onAddContact={onAddContact}
         availableContacts={availableContacts}
         currentUser={currentUser}

@@ -167,16 +167,28 @@ export const pushNotificationService = {
         localStorage.setItem(TOKEN_STORAGE_KEY, token);
       } catch {}
 
-      const { error } = await supabase.from('user_fcm_tokens').upsert(
-        {
-          user_id: userId,
-          user_pin: cleanPin,
-          token,
-          device_info: getDeviceInfo(),
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'token' }
-      );
+      // Usar RPC SECURITY DEFINER (permite cerrar SELECT público sobre user_fcm_tokens en RLS)
+      let { error } = await supabase.rpc('upsert_fcm_token', {
+        p_user_id: userId,
+        p_user_pin: cleanPin,
+        p_token: token,
+        p_device_info: getDeviceInfo(),
+      });
+
+      // Respaldo automático si la función RPC aún no fue ejecutada en Supabase
+      if (error && (error.code === 'PGRST202' || /upsert_fcm_token/i.test(error.message))) {
+        const fallback = await supabase.from('user_fcm_tokens').upsert(
+          {
+            user_id: userId,
+            user_pin: cleanPin,
+            token,
+            device_info: getDeviceInfo(),
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'token' }
+        );
+        error = fallback.error;
+      }
 
       if (error) {
         console.warn('[FCM] Error guardando token en Supabase:', error.message);
@@ -217,7 +229,10 @@ export const pushNotificationService = {
         }
       }
       if (token) {
-        await supabase.from('user_fcm_tokens').delete().eq('token', token);
+        const { error } = await supabase.rpc('delete_fcm_token', { p_token: token });
+        if (error && (error.code === 'PGRST202' || /delete_fcm_token/i.test(error.message))) {
+          await supabase.from('user_fcm_tokens').delete().eq('token', token);
+        }
         localStorage.removeItem(TOKEN_STORAGE_KEY);
       }
     } catch (err) {

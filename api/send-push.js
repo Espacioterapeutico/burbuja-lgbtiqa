@@ -332,7 +332,8 @@ export default async function handler(req, res) {
             },
             webpush: {
               headers: {
-                Urgency: type === 'zump' ? 'high' : 'normal',
+                Urgency: 'high',
+                TTL: '86400',
               },
               notification: {
                 icon: absIcon,

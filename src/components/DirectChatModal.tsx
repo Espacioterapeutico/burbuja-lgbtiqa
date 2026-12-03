@@ -191,6 +191,11 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
   const isClearingChatRef = useRef<boolean>(false);
   const clearedAtMsRef = useRef<number>(0);
   const [peerReadAtMs, setPeerReadAtMs] = useState<number>(0);
+  const [isPeerTyping, setIsPeerTyping] = useState<boolean>(false);
+  const realtimeChannelRef = useRef<any>(null);
+  const peerTypingTimerRef = useRef<any>(null);
+  const myTypingStopTimerRef = useRef<any>(null);
+  const lastTypingBroadcastRef = useRef<number>(0);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<BlobPart[]>([]);
   const micStreamRef = useRef<MediaStream | null>(null);
@@ -387,6 +392,12 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
               } catch {}
               return updated;
             });
+
+            // Si llegó un mensaje de la otra persona, ya terminó de escribir
+            if (incoming.senderName !== currentUser.name) {
+              setIsPeerTyping(false);
+              if (peerTypingTimerRef.current) window.clearTimeout(peerTypingTimerRef.current);
+            }
           }
         }
       )
@@ -395,8 +406,22 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
           setPeerReadAtMs(Date.now());
         }
       })
+      .on('broadcast', { event: 'typing' }, ({ payload }: any) => {
+        if (payload?.pin && payload.pin.toUpperCase() !== currentUser.pin.toUpperCase()) {
+          if (peerTypingTimerRef.current) window.clearTimeout(peerTypingTimerRef.current);
+          if (payload.isTyping) {
+            setIsPeerTyping(true);
+            peerTypingTimerRef.current = window.setTimeout(() => {
+              setIsPeerTyping(false);
+            }, 3500);
+          } else {
+            setIsPeerTyping(false);
+          }
+        }
+      })
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
+          realtimeChannelRef.current = channel;
           channel.send({
             type: 'broadcast',
             event: 'chat_read',
@@ -410,6 +435,17 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
       window.removeEventListener('focus', handleOnlineSync);
       window.removeEventListener('online', handleOnlineSync);
       window.clearInterval(fallbackPollId);
+      if (peerTypingTimerRef.current) window.clearTimeout(peerTypingTimerRef.current);
+      if (myTypingStopTimerRef.current) window.clearTimeout(myTypingStopTimerRef.current);
+      if (realtimeChannelRef.current === channel) {
+        channel.send({
+          type: 'broadcast',
+          event: 'typing',
+          payload: { pin: currentUser.pin, name: currentUser.name, isTyping: false }
+        }).catch?.(() => {});
+        realtimeChannelRef.current = null;
+      }
+      setIsPeerTyping(false);
       supabase.removeChannel(channel);
     };
   }, [directChatId]);
@@ -448,6 +484,38 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
       }
     }
   }, [chatList, currentUser.name, isAdmin]);
+
+  // Emitir indicador "escribiendo..." en tiempo real por Supabase Broadcast
+  const emitTypingBroadcast = (isTyping: boolean) => {
+    const ch = realtimeChannelRef.current;
+    if (!ch) return;
+    if (isTyping) {
+      const now = Date.now();
+      if (now - lastTypingBroadcastRef.current >= 1200) {
+        lastTypingBroadcastRef.current = now;
+        ch.send({
+          type: 'broadcast',
+          event: 'typing',
+          payload: { pin: currentUser.pin, name: currentUser.name, isTyping: true }
+        });
+      }
+      if (myTypingStopTimerRef.current) window.clearTimeout(myTypingStopTimerRef.current);
+      myTypingStopTimerRef.current = window.setTimeout(() => {
+        emitTypingBroadcast(false);
+      }, 2400);
+    } else {
+      lastTypingBroadcastRef.current = 0;
+      if (myTypingStopTimerRef.current) {
+        window.clearTimeout(myTypingStopTimerRef.current);
+        myTypingStopTimerRef.current = null;
+      }
+      ch.send({
+        type: 'broadcast',
+        event: 'typing',
+        payload: { pin: currentUser.pin, name: currentUser.name, isTyping: false }
+      });
+    }
+  };
 
   // Auto-ajustar altura del textarea conforme el usuario escribe (hasta ~5 líneas)
   useEffect(() => {
@@ -745,6 +813,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
   const handleSendMessage = (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputMessage.trim() && !attachedPhoto) return;
+    emitTypingBroadcast(false);
 
     const isSendingAsAdmin = isAdmin && (currentUser.pin === SUPERADMIN_PIN || currentUser.name.includes('Fundador'));
     const isEphemeral = isViewOnceSelected && !!attachedPhoto;
@@ -956,8 +1025,12 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
                 </span>
               )}
             </div>
-            <p className="text-[10px] text-emerald-400 font-medium truncate leading-tight mt-0.5">
-              {isOfficialRecipient ? 'Canal Oficial y Asistencia' : `Burbuja Conectada • ${contact.pin || 'En línea'}`}
+            <p className={`text-[10px] font-medium truncate leading-tight mt-0.5 ${isPeerTyping ? 'text-pink-400 animate-pulse font-bold' : 'text-emerald-400'}`}>
+              {isPeerTyping
+                ? 'escribiendo un mensaje...'
+                : isOfficialRecipient
+                ? 'Canal Oficial y Asistencia'
+                : `Burbuja Conectada • ${contact.pin || 'En línea'}`}
             </p>
           </div>
         </div>
@@ -1407,6 +1480,20 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
         </div>
       )}
 
+      {/* Indicador en vivo de "Nombre está escribiendo un mensaje..." */}
+      {isPeerTyping && (
+        <div className="px-4 py-1.5 bg-slate-900/80 border-t border-slate-800/70 flex items-center gap-2 animate-in fade-in duration-150">
+          <span className="flex items-center gap-0.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-pink-400 animate-bounce [animation-delay:-0.3s]" />
+            <span className="w-1.5 h-1.5 rounded-full bg-purple-400 animate-bounce [animation-delay:-0.15s]" />
+            <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-bounce" />
+          </span>
+          <span className="text-[11px] font-bold text-pink-300 truncate">
+            {contact.name} está escribiendo un mensaje...
+          </span>
+        </div>
+      )}
+
       {/* Input / Barra de Envío */}
       <div className="px-2 py-2.5 sm:p-3 bg-slate-900/90 border-t border-slate-800">
         <input
@@ -1495,7 +1582,12 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
               rows={1}
               placeholder={`Mensaje para ${contact.name.split(' ')[0]}...`}
               value={inputMessage}
-              onChange={(e) => setInputMessage(e.target.value)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setInputMessage(val);
+                emitTypingBroadcast(val.trim().length > 0);
+              }}
+              onBlur={() => emitTypingBroadcast(false)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && window.innerWidth >= 640) {
                   e.preventDefault();

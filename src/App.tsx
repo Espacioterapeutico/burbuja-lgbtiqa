@@ -571,14 +571,49 @@ export function App() {
           // Asegurar que el creador SIEMPRE cuente como miembro administrador
           if (c.creator_id && !dbMembersForComm.some((m: any) => m.userId === c.creator_id)) {
             const creatorProf = profilesById.get(c.creator_id);
-            dbMembersForComm.unshift({
+            const creatorEntry = {
               userId: c.creator_id,
               userName: creatorProf?.name || (isCreator ? currentUser.name : 'Creador'),
               userAvatar: creatorProf?.avatar || (isCreator ? currentUser.avatar : '/logo.svg'),
               userPin: creatorProf?.pin || (isCreator ? currentUser.pin : ''),
-              role: 'admin',
+              role: 'admin' as CommunityRole,
               joinedAt: 'Creador'
+            };
+            dbMembersForComm.unshift(creatorEntry);
+            // Respaldar al creador en community_members si no estaba guardado
+            supabase.from('community_members').insert([{
+              community_id: c.id,
+              user_id: creatorEntry.userId,
+              user_name: creatorEntry.userName,
+              user_avatar: creatorEntry.userAvatar,
+              user_pin: creatorEntry.userPin,
+              role: 'admin'
+            }]).then(() => {});
+          }
+
+          // Si el usuario actual ya se había unido localmente antes de la persistencia en DB, incluirlo y sincronizarlo
+          const alreadyListedForMe = dbMembersForComm.some(
+            (m: any) =>
+              m.userId === currentUser.id ||
+              (m.userPin && m.userPin.toUpperCase().trim() === currentUser.pin.toUpperCase().trim())
+          );
+          if (hasJoinedLocally && !alreadyListedForMe && !isSuperadminUser) {
+            dbMembersForComm.push({
+              userId: currentUser.id,
+              userName: currentUser.name,
+              userAvatar: currentUser.avatar || '/logo.svg',
+              userPin: currentUser.pin,
+              role: 'participante',
+              joinedAt: 'Miembro'
             });
+            supabase.from('community_members').insert([{
+              community_id: c.id,
+              user_id: currentUser.id,
+              user_name: currentUser.name,
+              user_avatar: currentUser.avatar || '/logo.svg',
+              user_pin: currentUser.pin,
+              role: 'participante'
+            }]).then(() => {});
           }
 
           if (isSuperadminUser && !dbMembersForComm.some((m: any) => m.userId === currentUser.id)) {
@@ -3037,6 +3072,19 @@ export function App() {
         localStorage.setItem(`burbuja_joined_communities_${currentUser.id}`, JSON.stringify([...savedJoined, commToJoin.id]));
       }
     } catch {}
+
+    // Persistir membresía real en Supabase community_members
+    supabase
+      .from('community_members')
+      .insert([{
+        community_id: commToJoin.id,
+        user_id: currentUser.id,
+        user_name: currentUser.name,
+        user_avatar: currentUser.avatar || '/logo.svg',
+        user_pin: currentUser.pin,
+        role: 'participante'
+      }])
+      .then(() => {});
 
     triggerMsnToast({
       id: `toast-join-${Date.now()}`,

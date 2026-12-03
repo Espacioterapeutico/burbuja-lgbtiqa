@@ -5,6 +5,7 @@ import { supabase } from '../../lib/supabase';
 import { SUPERADMIN_PIN } from '../../services/authService';
 import { useBackHandler } from '../../utils/navigationManager';
 import { encodeGameInvite } from '../../utils/gameInvite';
+import { encryptChatText } from '../../utils/chatCrypto';
 import { ChessBoardGame } from './ChessBoardGame';
 import { LudoBoardGame } from './LudoBoardGame';
 import { ConnectFourGame } from './ConnectFourGame';
@@ -124,17 +125,19 @@ export const GameRoomModal: React.FC<GameRoomModalProps> = ({
         hostName: currentUser.name
       });
 
-      supabase
-        .from('chat_messages')
-        .insert({
-          id: `game-inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          community_id: chatChannelId,
-          sender_name: isFounder ? 'Burbuja LGBTIQ' : currentUser.name,
-          sender_avatar: isFounder ? '/logo.svg' : (currentUser.avatar || '/logo.svg'),
-          sender_pronouns: isFounder ? 'Oficial' : (currentUser.pronouns || ''),
-          text: inviteEncoded
-        })
-        .then(() => {});
+      encryptChatText(chatChannelId, inviteEncoded).then((encInvite) => {
+        supabase
+          .from('chat_messages')
+          .insert({
+            id: `game-inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            community_id: chatChannelId,
+            sender_name: isFounder ? 'Burbuja LGBTIQ' : currentUser.name,
+            sender_avatar: isFounder ? '/logo.svg' : (currentUser.avatar || '/logo.svg'),
+            sender_pronouns: isFounder ? 'Oficial' : (currentUser.pronouns || ''),
+            text: encInvite
+          })
+          .then(() => {});
+      });
     }
   };
 

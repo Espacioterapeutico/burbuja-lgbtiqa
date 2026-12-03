@@ -3,6 +3,7 @@ import { MessageCircle, X, Send } from 'lucide-react';
 import type { UserProfile } from '../../types';
 import { supabase } from '../../lib/supabase';
 import { SUPERADMIN_PIN } from '../../services/authService';
+import { encryptChatText, decryptChatText } from '../../utils/chatCrypto';
 
 interface FloatingGameChatBubbleProps {
   chatChannelId: string;
@@ -61,18 +62,23 @@ export const FloatingGameChatBubble: React.FC<FloatingGameChatBubbleProps> = ({
       .eq('community_id', chatChannelId)
       .order('created_at', { ascending: false })
       .limit(30)
-      .then(({ data, error }) => {
+      .then(async ({ data, error }) => {
         if (cancelled || error || !data) return;
-        const mapped: MiniChatMessage[] = [...data].reverse().map((m: any) => ({
-          id: m.id,
-          senderName: m.sender_name || 'Miembro',
-          senderAvatar: m.sender_avatar || '/logo.svg',
-          text: String(m.text || '').replace(/^\[REPLY:[^\]]+\]\s*/, ''),
-          timestamp: m.created_at
-            ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-            : 'Ahora'
-        }));
-        setMessages(mapped);
+        const mapped: MiniChatMessage[] = await Promise.all(
+          [...data].reverse().map(async (m: any) => {
+            const dec = await decryptChatText(chatChannelId, m.text);
+            return {
+              id: m.id,
+              senderName: m.sender_name || 'Miembro',
+              senderAvatar: m.sender_avatar || '/logo.svg',
+              text: String(dec || '').replace(/^\[REPLY:[^\]]+\]\s*/, ''),
+              timestamp: m.created_at
+                ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                : 'Ahora'
+            };
+          })
+        );
+        if (!cancelled) setMessages(mapped);
       });
 
     const channel = supabase
@@ -85,14 +91,15 @@ export const FloatingGameChatBubble: React.FC<FloatingGameChatBubbleProps> = ({
           table: 'chat_messages',
           filter: `community_id=eq.${chatChannelId}`
         },
-        (payload: any) => {
+        async (payload: any) => {
           const m = payload.new;
           if (!m?.id) return;
+          const dec = await decryptChatText(chatChannelId, m.text);
           const incoming: MiniChatMessage = {
             id: m.id,
             senderName: m.sender_name || 'Miembro',
             senderAvatar: m.sender_avatar || '/logo.svg',
-            text: String(m.text || '').replace(/^\[REPLY:[^\]]+\]\s*/, ''),
+            text: String(dec || '').replace(/^\[REPLY:[^\]]+\]\s*/, ''),
             timestamp: m.created_at
               ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
               : 'Ahora'
@@ -141,17 +148,19 @@ export const FloatingGameChatBubble: React.FC<FloatingGameChatBubbleProps> = ({
     setInput('');
     requestAnimationFrame(() => listEndRef.current?.scrollIntoView({ behavior: 'smooth' }));
 
-    supabase
-      .from('chat_messages')
-      .insert({
-        id: msgId,
-        community_id: chatChannelId,
-        sender_name: senderName,
-        sender_avatar: senderAvatar,
-        sender_pronouns: isFounder ? 'Oficial' : (currentUser.pronouns || ''),
-        text: clean
-      })
-      .then(() => {});
+    encryptChatText(chatChannelId, clean).then((encClean) => {
+      supabase
+        .from('chat_messages')
+        .insert({
+          id: msgId,
+          community_id: chatChannelId,
+          sender_name: senderName,
+          sender_avatar: senderAvatar,
+          sender_pronouns: isFounder ? 'Oficial' : (currentUser.pronouns || ''),
+          text: encClean
+        })
+        .then(() => {});
+    });
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {

@@ -37,6 +37,7 @@ import { StickerMessageView } from './StickerMessageView';
 import { GameRoomModal, type BurbujaGameType } from './games/GameRoomModal';
 import { GameInviteBubbleCard } from './games/GameInviteBubbleCard';
 import { parseGameInvite, encodeGameInvite, type GameInviteStatus } from '../utils/gameInvite';
+import { encryptChatText, decryptChatText } from '../utils/chatCrypto';
 
 function parseReplyMessage(rawText: string): {
   replyTo: { senderName: string; text: string; targetId?: string; thumbUrl?: string } | null;
@@ -280,7 +281,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
         .eq('community_id', directChatId)
         .order('created_at', { ascending: false })
         .limit(60)
-        .then(({ data, error }) => {
+        .then(async ({ data, error }) => {
           // Descartar respuestas obsoletas si el usuario vació el chat mientras el request estaba en vuelo
           if (isClearingChatRef.current || clearedAtMsRef.current > fetchStartedAt || clearedAtMsRef.current !== clearedAtSnapshot) {
             return;
@@ -293,29 +294,32 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
               ? chronological.filter((m: any) => !m.created_at || new Date(m.created_at).getTime() > safeClearCutoff)
               : chronological;
 
-            const mapped: ChatMessage[] = visibleRows.map((m: any) => {
-              const isIncomingZump = !!m.is_zump || m.text === '⚡ ¡ZUMBIDO!';
-              const isViewOnce = !!m.is_view_once || (m.image_url && m.image_url.startsWith('view_once:')) || (m.text && m.text.startsWith('[VIEW_ONCE]'));
-              const cleanImageUrl = m.image_url?.startsWith('view_once:') ? m.image_url.replace('view_once:', '') : m.image_url;
-              const cleanText = m.text?.startsWith('[VIEW_ONCE]') ? m.text.replace('[VIEW_ONCE]', '').trim() : m.text;
+            const mapped: ChatMessage[] = await Promise.all(
+              visibleRows.map(async (m: any) => {
+                const decryptedText = await decryptChatText(directChatId, m.text);
+                const isIncomingZump = !!m.is_zump || decryptedText === '⚡ ¡ZUMBIDO!';
+                const isViewOnce = !!m.is_view_once || (m.image_url && m.image_url.startsWith('view_once:')) || (decryptedText && decryptedText.startsWith('[VIEW_ONCE]'));
+                const cleanImageUrl = m.image_url?.startsWith('view_once:') ? m.image_url.replace('view_once:', '') : m.image_url;
+                const cleanText = decryptedText?.startsWith('[VIEW_ONCE]') ? decryptedText.replace('[VIEW_ONCE]', '').trim() : decryptedText;
 
-              return {
-                id: m.id,
-                communityId: directChatId,
-                senderName: m.sender_name,
-                senderAvatar: m.sender_avatar || '/logo.svg',
-                senderPronouns: m.sender_pronouns || '',
-                text: cleanText,
-                isZump: isIncomingZump,
-                isViewOnce: isViewOnce,
-                isViewed: !!m.is_viewed,
-                deliveryStatus: 'delivered',
-                timestamp: m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Ahora',
-                audioUrl: m.audio_url,
-                audioDurationSeconds: m.audio_duration_seconds,
-                imageUrl: cleanImageUrl
-              };
-            });
+                return {
+                  id: m.id,
+                  communityId: directChatId,
+                  senderName: m.sender_name,
+                  senderAvatar: m.sender_avatar || '/logo.svg',
+                  senderPronouns: m.sender_pronouns || '',
+                  text: cleanText,
+                  isZump: isIncomingZump,
+                  isViewOnce: isViewOnce,
+                  isViewed: !!m.is_viewed,
+                  deliveryStatus: 'delivered',
+                  timestamp: m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Ahora',
+                  audioUrl: m.audio_url,
+                  audioDurationSeconds: m.audio_duration_seconds,
+                  imageUrl: cleanImageUrl
+                };
+              })
+            );
 
             // Preservar cualquier mensaje local aún en estado 'sending' para que jamás desaparezca al enviar
             setChatList(prev => {
@@ -372,10 +376,11 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
           table: 'chat_messages',
           filter: `community_id=eq.${directChatId}`
         },
-        (payload: any) => {
+        async (payload: any) => {
           const m = payload.new;
           if (m) {
-            const isIncomingZump = !!m.is_zump || m.text === '⚡ ¡ZUMBIDO!';
+            const decryptedText = await decryptChatText(directChatId, m.text);
+            const isIncomingZump = !!m.is_zump || decryptedText === '⚡ ¡ZUMBIDO!';
             if (isIncomingZump) {
               playZumpSound();
               triggerZumpVibration(1);
@@ -383,9 +388,9 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
               setTimeout(() => setIsZumping(false), 700);
             }
 
-            const isViewOnce = !!m.is_view_once || (m.image_url && m.image_url.startsWith('view_once:')) || (m.text && m.text.startsWith('[VIEW_ONCE]'));
+            const isViewOnce = !!m.is_view_once || (m.image_url && m.image_url.startsWith('view_once:')) || (decryptedText && decryptedText.startsWith('[VIEW_ONCE]'));
             const cleanImageUrl = m.image_url?.startsWith('view_once:') ? m.image_url.replace('view_once:', '') : m.image_url;
-            const cleanText = m.text?.startsWith('[VIEW_ONCE]') ? m.text.replace('[VIEW_ONCE]', '').trim() : m.text;
+            const cleanText = decryptedText?.startsWith('[VIEW_ONCE]') ? decryptedText.replace('[VIEW_ONCE]', '').trim() : decryptedText;
 
             const incoming: ChatMessage = {
               id: m.id,
@@ -434,10 +439,11 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
           table: 'chat_messages',
           filter: `community_id=eq.${directChatId}`
         },
-        (payload: any) => {
+        async (payload: any) => {
           const m = payload.new;
           if (!m?.id) return;
-          const cleanText = m.text?.startsWith('[VIEW_ONCE]') ? m.text.replace('[VIEW_ONCE]', '').trim() : m.text;
+          const decryptedText = await decryptChatText(directChatId, m.text);
+          const cleanText = decryptedText?.startsWith('[VIEW_ONCE]') ? decryptedText.replace('[VIEW_ONCE]', '').trim() : decryptedText;
           setChatList(prev => {
             const updated = prev.map(x => (x.id === m.id ? { ...x, text: cleanText, isViewed: !!m.is_viewed } : x));
             try {
@@ -796,13 +802,14 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
         return updated;
       });
 
+      const encryptedAudioText = await encryptChatText(directChatId, optimisticMsg.text);
       supabase.from('chat_messages').insert([{
         id: msgId,
         community_id: directChatId,
         sender_name: optimisticMsg.senderName,
         sender_avatar: optimisticMsg.senderAvatar,
         sender_pronouns: optimisticMsg.senderPronouns,
-        text: optimisticMsg.text,
+        text: encryptedAudioText,
         audio_url: finalAudioUrl,
         audio_duration_seconds: dur
       }]).then(() => {});
@@ -868,13 +875,14 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
         remoteUrl
       });
 
+      const encryptedSticker = await encryptChatText(directChatId, finalEncoded);
       const { error } = await supabase.from('chat_messages').insert([{
         id: tempId,
         community_id: directChatId,
         sender_name: newMsg.senderName,
         sender_avatar: newMsg.senderAvatar,
         sender_pronouns: newMsg.senderPronouns,
-        text: finalEncoded
+        text: encryptedSticker
       }]);
 
       setChatList(prev =>
@@ -923,15 +931,17 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
       return updated;
     });
 
-    supabase.from('chat_messages').insert([{
-      id: zumpMsg.id,
-      community_id: directChatId,
-      sender_name: zumpMsg.senderName,
-      sender_avatar: zumpMsg.senderAvatar,
-      sender_pronouns: zumpMsg.senderPronouns,
-      text: zumpMsg.text,
-      is_zump: true
-    }]).then(() => {});
+    encryptChatText(directChatId, zumpMsg.text).then((encZumpText) => {
+      supabase.from('chat_messages').insert([{
+        id: zumpMsg.id,
+        community_id: directChatId,
+        sender_name: zumpMsg.senderName,
+        sender_avatar: zumpMsg.senderAvatar,
+        sender_pronouns: zumpMsg.senderPronouns,
+        text: encZumpText,
+        is_zump: true
+      }]).then(() => {});
+    });
   };
 
   // Eliminar un mensaje propio para ambos
@@ -979,13 +989,15 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
       setEditingMsg(null);
       setInputMessage('');
 
-      supabase
-        .from('chat_messages')
-        .update({ text: updatedFullText })
-        .eq('id', targetId)
-        .then(({ error }) => {
-          if (error) console.warn('Error editando mensaje en Supabase:', error.message);
-        });
+      encryptChatText(directChatId, updatedFullText).then((encUpdatedText) => {
+        supabase
+          .from('chat_messages')
+          .update({ text: encUpdatedText })
+          .eq('id', targetId)
+          .then(({ error }) => {
+            if (error) console.warn('Error editando mensaje en Supabase:', error.message);
+          });
+      });
       return;
     }
 
@@ -1058,33 +1070,36 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
     setIsViewOnceSelected(false);
     setReplyingTo(null);
 
-    // Guardar cada mensaje en Supabase
+    // Guardar cada mensaje cifrado (AES-256-GCM) en Supabase
     newMessages.forEach((newMsg) => {
-      const dbPayload: any = {
-        id: newMsg.id,
-        community_id: directChatId,
-        sender_name: newMsg.senderName,
-        sender_avatar: newMsg.senderAvatar,
-        sender_pronouns: newMsg.senderPronouns,
-        text: newMsg.isViewOnce ? `[VIEW_ONCE] ${newMsg.text}` : newMsg.text,
-        image_url: newMsg.isViewOnce && newMsg.imageUrl ? `view_once:${newMsg.imageUrl}` : (newMsg.imageUrl || null)
-      };
+      const plainDbText = newMsg.isViewOnce ? `[VIEW_ONCE] ${newMsg.text}` : newMsg.text;
+      encryptChatText(directChatId, plainDbText).then((encText) => {
+        const dbPayload: any = {
+          id: newMsg.id,
+          community_id: directChatId,
+          sender_name: newMsg.senderName,
+          sender_avatar: newMsg.senderAvatar,
+          sender_pronouns: newMsg.senderPronouns,
+          text: encText,
+          image_url: newMsg.isViewOnce && newMsg.imageUrl ? `view_once:${newMsg.imageUrl}` : (newMsg.imageUrl || null)
+        };
 
-      supabase
-        .from('chat_messages')
-        .insert([dbPayload])
-        .then(({ error }) => {
-          if (error) {
-            console.error('Error enviando mensaje a Supabase:', error);
-            setChatList(prev =>
-              prev.map(m => (m.id === newMsg.id ? { ...m, deliveryStatus: 'failed' } : m))
-            );
-          } else {
-            setChatList(prev =>
-              prev.map(m => (m.id === newMsg.id ? { ...m, deliveryStatus: 'sent' } : m))
-            );
-          }
-        });
+        supabase
+          .from('chat_messages')
+          .insert([dbPayload])
+          .then(({ error }) => {
+            if (error) {
+              console.error('Error enviando mensaje a Supabase:', error);
+              setChatList(prev =>
+                prev.map(m => (m.id === newMsg.id ? { ...m, deliveryStatus: 'failed' } : m))
+              );
+            } else {
+              setChatList(prev =>
+                prev.map(m => (m.id === newMsg.id ? { ...m, deliveryStatus: 'sent' } : m))
+              );
+            }
+          });
+      });
     });
   };
 
@@ -1384,7 +1399,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
             <span>Chat 1 a 1 protegido bajo consentimiento mutuo</span>
           </span>
           <p className="text-[10px] text-slate-500 mt-1 max-w-xs mx-auto">
-            Los mensajes, fotos y audios en este canal solo son visibles entre tú y {contact.name}.
+            🔒 Cifrado AES-256 · Los mensajes en este canal se guardan cifrados y solo son visibles entre tú y {contact.name}.
           </p>
         </div>
 
@@ -1480,11 +1495,13 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
                       } catch {}
                       return updated;
                     });
-                    supabase
-                      .from('chat_messages')
-                      .update({ text: updatedText })
-                      .eq('id', msg.id)
-                      .then(() => {});
+                    encryptChatText(directChatId, updatedText).then((encUpdatedText) => {
+                      supabase
+                        .from('chat_messages')
+                        .update({ text: encUpdatedText })
+                        .eq('id', msg.id)
+                        .then(() => {});
+                    });
                   }}
                   onEnterGame={(gameId) => {
                     setSelectedGameType(gameId);

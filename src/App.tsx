@@ -35,6 +35,7 @@ import { AdminBottomMenu } from './components/AdminBottomMenu';
 import { BroadcastModal } from './components/BroadcastModal';
 import { NotificationsDrawer, type ActivityNotification } from './components/NotificationsDrawer';
 import { parseGameInvite } from './utils/gameInvite';
+import { encryptChatText, decryptChatText } from './utils/chatCrypto';
 import { Bell } from 'lucide-react';
 import { BubbleStatusNotificationContainer, type StatusNotificationItem } from './components/BubbleStatusNotification';
 import { decodeStatusFromDb, encodeStatusForDb } from './components/StatusBadge';
@@ -979,7 +980,14 @@ export function App() {
             ? new Date(lastZumpSeenAt).getTime()
             : Date.now() - 24 * 60 * 60 * 1000;
 
-          relevant.forEach(m => {
+          const decryptedRelevant = await Promise.all(
+            relevant.map(async (m) => ({
+              ...m,
+              text: await decryptChatText(m.community_id, m.text)
+            }))
+          );
+
+          decryptedRelevant.forEach(m => {
             const parts = (m.community_id || '').replace(/^dm_/, '').split('_');
             let otherKey = '';
             for (const p of parts) {
@@ -993,13 +1001,17 @@ export function App() {
             otherPins.add(otherKey);
 
             if (!statsByPin[otherKey]) {
+              const dmInvite = parseGameInvite(m.text);
+              const previewText = dmInvite
+                ? `${dmInvite.emoji} Invitación a ${dmInvite.gameName}`
+                : m.text?.startsWith('[VIEW_ONCE]')
+                ? '① Foto para ver una sola vez'
+                : m.text?.startsWith('[BURBUJA_STICKER]')
+                ? '🫧 Sticker'
+                : (m.text || (m.image_url ? '📷 Foto' : m.audio_url ? '🎤 Nota de voz' : '')).replace(/^\[REPLY:[^\]]+\]\s*/, '');
               statsByPin[otherKey] = {
                 unreadCount: 0,
-                lastMessage: m.text?.startsWith('[VIEW_ONCE]')
-                  ? '① Foto para ver una sola vez'
-                  : m.text?.startsWith('[BURBUJA_STICKER]')
-                  ? '🫧 Sticker'
-                  : (m.text || (m.image_url ? '📷 Foto' : m.audio_url ? '🎤 Nota de voz' : '')),
+                lastMessage: previewText,
                 lastMessageTime: m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
               };
             }
@@ -1324,67 +1336,70 @@ export function App() {
           if (m && m.community_id && m.community_id.startsWith('dm_')) {
             const cid = m.community_id.toUpperCase();
             if (cid.includes(cleanMyPin) || cid.includes(unhyphenMyPin)) {
-              // Pre-guardar en caché local del chat para que al abrirlo el mensaje salga en 0ms
-              try {
-                const dmKey = `burbuja_dm_${m.community_id}`;
-                const existingRaw = localStorage.getItem(dmKey);
-                const existingList: ChatMessage[] = existingRaw ? JSON.parse(existingRaw) : [];
-                if (!existingList.some((x) => x.id === m.id)) {
-                  const isViewOnce = !!m.is_view_once || (m.image_url && m.image_url.startsWith('view_once:')) || (m.text && m.text.startsWith('[VIEW_ONCE]'));
-                  const cleanImageUrl = m.image_url?.startsWith('view_once:') ? m.image_url.replace('view_once:', '') : m.image_url;
-                  const cleanText = m.text?.startsWith('[VIEW_ONCE]') ? m.text.replace('[VIEW_ONCE]', '').trim() : m.text;
-                  existingList.push({
-                    id: m.id,
-                    communityId: m.community_id,
-                    senderName: m.sender_name,
-                    senderAvatar: m.sender_avatar || '/logo.svg',
-                    senderPronouns: m.sender_pronouns || '',
-                    text: cleanText,
-                    isZump: !!m.is_zump || m.text === '⚡ ¡ZUMBIDO!',
-                    isViewOnce,
-                    isViewed: !!m.is_viewed,
-                    deliveryStatus: 'delivered',
-                    timestamp: m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Ahora',
-                    audioUrl: m.audio_url,
-                    audioDurationSeconds: m.audio_duration_seconds,
-                    imageUrl: cleanImageUrl
-                  });
-                  localStorage.setItem(dmKey, JSON.stringify(existingList.slice(-60)));
-                }
-              } catch {}
+              decryptChatText(m.community_id, m.text).then((decryptedText) => {
+                // Pre-guardar en caché local del chat para que al abrirlo el mensaje salga en 0ms
+                try {
+                  const dmKey = `burbuja_dm_${m.community_id}`;
+                  const existingRaw = localStorage.getItem(dmKey);
+                  const existingList: ChatMessage[] = existingRaw ? JSON.parse(existingRaw) : [];
+                  if (!existingList.some((x) => x.id === m.id)) {
+                    const isViewOnce = !!m.is_view_once || (m.image_url && m.image_url.startsWith('view_once:')) || (decryptedText && decryptedText.startsWith('[VIEW_ONCE]'));
+                    const cleanImageUrl = m.image_url?.startsWith('view_once:') ? m.image_url.replace('view_once:', '') : m.image_url;
+                    const cleanText = decryptedText?.startsWith('[VIEW_ONCE]') ? decryptedText.replace('[VIEW_ONCE]', '').trim() : decryptedText;
+                    existingList.push({
+                      id: m.id,
+                      communityId: m.community_id,
+                      senderName: m.sender_name,
+                      senderAvatar: m.sender_avatar || '/logo.svg',
+                      senderPronouns: m.sender_pronouns || '',
+                      text: cleanText,
+                      isZump: !!m.is_zump || decryptedText === '⚡ ¡ZUMBIDO!',
+                      isViewOnce,
+                      isViewed: !!m.is_viewed,
+                      deliveryStatus: 'delivered',
+                      timestamp: m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Ahora',
+                      audioUrl: m.audio_url,
+                      audioDurationSeconds: m.audio_duration_seconds,
+                      imageUrl: cleanImageUrl
+                    });
+                    localStorage.setItem(dmKey, JSON.stringify(existingList.slice(-60)));
+                  }
+                } catch {}
 
-              const isSentByMe = m.sender_name === currentUser.name || (authService.isSuperadmin(currentUser) && m.sender_name === 'Burbuja LGBTIQ');
-              if (!isSentByMe) {
-                const isIncomingZump = !!m.is_zump || m.text === '⚡ ¡ZUMBIDO!';
-                if (isIncomingZump) {
-                  playZumpSound();
-                  triggerZumpVibration(1);
-                  setIsZumping(true);
-                  setTimeout(() => setIsZumping(false), 700);
-                  try {
-                    localStorage.setItem(`burbuja_last_zump_seen_${cleanMyPin}`, m.created_at || new Date().toISOString());
-                  } catch {}
-                }
+                const isSentByMe = m.sender_name === currentUser.name || (authService.isSuperadmin(currentUser) && m.sender_name === 'Burbuja LGBTIQ');
+                if (!isSentByMe) {
+                  const isIncomingZump = !!m.is_zump || decryptedText === '⚡ ¡ZUMBIDO!';
+                  if (isIncomingZump) {
+                    playZumpSound();
+                    triggerZumpVibration(1);
+                    setIsZumping(true);
+                    setTimeout(() => setIsZumping(false), 700);
+                    try {
+                      localStorage.setItem(`burbuja_last_zump_seen_${cleanMyPin}`, m.created_at || new Date().toISOString());
+                    } catch {}
+                  }
 
-                // Notificación sonora y visual (formato especial si es invitación a jugar)
-                const dmGameInvite = parseGameInvite(m.text);
-                if (dmGameInvite) {
-                  triggerMsnToast({
-                    id: `toast-game-dm-${Date.now()}`,
-                    title: '🎮 Invitación a jugar',
-                    message: `${m.sender_name} te ha invitado a jugar ${dmGameInvite.emoji} ${dmGameInvite.gameName}.`,
-                    avatar: m.sender_avatar || '/logo.svg'
-                  });
-                } else {
-                  triggerMsnToast({
-                    id: `toast-dm-${Date.now()}`,
-                    title: isIncomingZump ? `⚡ ¡Zumbido de ${m.sender_name}!` : `Mensaje de ${m.sender_name} 💬`,
-                    message: isIncomingZump ? 'Te ha enviado un zumbido para llamar tu atención.' : (m.text || 'Te ha enviado una foto o nota de voz.'),
-                    avatar: m.sender_avatar || '/logo.svg'
-                  });
+                  // Notificación sonora y visual (formato especial si es invitación a jugar)
+                  const dmGameInvite = parseGameInvite(decryptedText);
+                  if (dmGameInvite) {
+                    triggerMsnToast({
+                      id: `toast-game-dm-${Date.now()}`,
+                      title: '🎮 Invitación a jugar',
+                      message: `${m.sender_name} te ha invitado a jugar ${dmGameInvite.emoji} ${dmGameInvite.gameName}.`,
+                      avatar: m.sender_avatar || '/logo.svg'
+                    });
+                  } else {
+                    const cleanPreview = (decryptedText || '').replace(/^\[REPLY:[^\]]+\]\s*/, '').replace(/^\[VIEW_ONCE\]\s*/, '');
+                    triggerMsnToast({
+                      id: `toast-dm-${Date.now()}`,
+                      title: isIncomingZump ? `⚡ ¡Zumbido de ${m.sender_name}!` : `Mensaje de ${m.sender_name} 💬`,
+                      message: isIncomingZump ? 'Te ha enviado un zumbido para llamar tu atención.' : (cleanPreview || 'Te ha enviado una foto o nota de voz.'),
+                      avatar: m.sender_avatar || '/logo.svg'
+                    });
+                  }
+                  loadActiveDMs();
                 }
-                loadActiveDMs();
-              }
+              });
             }
           }
           // Invitación / inicio de partida en una comunidad donde participo
@@ -1980,17 +1995,19 @@ export function App() {
     // Enviar mensaje oficial de cumpleaños al chat con Burbuja LGBTIQ (si no es la cuenta oficial)
     if (cleanPin !== SUPERADMIN_PIN) {
       const dmId = `dm_${[cleanPin, SUPERADMIN_PIN].sort().join('_')}`;
-      supabase
-        .from('chat_messages')
-        .insert({
-          id: `dm-bday-${cleanPin}-${now.getFullYear()}`,
-          community_id: dmId,
-          sender_name: 'Burbuja LGBTIQ',
-          sender_avatar: '/logo.svg',
-          sender_pronouns: 'Oficial',
-          text: bdayMsg
-        })
-        .then(() => {});
+      encryptChatText(dmId, bdayMsg).then((encBdayMsg) => {
+        supabase
+          .from('chat_messages')
+          .insert({
+            id: `dm-bday-${cleanPin}-${now.getFullYear()}`,
+            community_id: dmId,
+            sender_name: 'Burbuja LGBTIQ',
+            sender_avatar: '/logo.svg',
+            sender_pronouns: 'Oficial',
+            text: encBdayMsg
+          })
+          .then(() => {});
+      });
     }
   }, [isLoggedIn, currentUser?.birthDate, currentUser?.pin, currentUser?.name]);
 

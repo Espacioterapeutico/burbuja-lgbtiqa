@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { encryptChatText } from '../utils/chatCrypto';
 import {
   X,
   Sparkles,
@@ -281,19 +282,21 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
       const dmText = `[REPLY:${encodeURIComponent(`Historia de ${contact.name}`)}|${encodeURIComponent(storySnippet)}||${encodeURIComponent(storyThumbUrl)}] Reaccionó a tu historia con ${emoji}`;
       const dmRowId = `dm-sreact-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-      supabase
-        .from('chat_messages')
-        .insert({
-          id: dmRowId,
-          community_id: directChatId,
-          sender_name: isMeFounder ? 'Burbuja LGBTIQ' : reactorName,
-          sender_avatar: isMeFounder ? '/logo.svg' : reactorAvatar,
-          sender_pronouns: isMeFounder ? 'Oficial' : (currentUser?.pronouns || ''),
-          text: dmText
-        })
-        .then(({ error }) => {
-          if (error) console.warn('Error enviando reacción de historia al chat:', error.message);
-        });
+      encryptChatText(directChatId, dmText).then((encDmText) => {
+        supabase
+          .from('chat_messages')
+          .insert({
+            id: dmRowId,
+            community_id: directChatId,
+            sender_name: isMeFounder ? 'Burbuja LGBTIQ' : reactorName,
+            sender_avatar: isMeFounder ? '/logo.svg' : reactorAvatar,
+            sender_pronouns: isMeFounder ? 'Oficial' : (currentUser?.pronouns || ''),
+            text: encDmText
+          })
+          .then(({ error }) => {
+            if (error) console.warn('Error enviando reacción de historia al chat:', error.message);
+          });
+      });
     }
 
     setTimeout(() => setReactedEmoji(null), 1500);

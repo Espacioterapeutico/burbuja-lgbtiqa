@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { Contact, UserProfile } from '../types';
 import { supabase } from '../lib/supabase';
+import { normalizePin } from '../services/authService';
 import { StatusBadge } from './StatusBadge';
 
 interface AddContactModalProps {
@@ -145,22 +146,30 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
     setRequestSent(false);
     setAdminDirectAdded(false);
 
-    const cleanPin = rawPin.trim().toUpperCase();
+    const rawUpper = rawPin.trim().toUpperCase();
+    const cleanPin = normalizePin(rawUpper);
+    const unhyphenPin = cleanPin.replace(/[^A-Z0-9]/g, '');
     if (!cleanPin) {
-      setError('Por favor escribe un código PIN (ejemplo: BL-94X7A o BG-LYMEN).');
+      setError('Por favor escribe un código PIN (ejemplo: BL-94X7A o BGLYMEN).');
       return;
     }
 
+    const pinMatches = (candidate?: string) => {
+      if (!candidate) return false;
+      const norm = normalizePin(candidate);
+      return norm === cleanPin || norm.replace(/[^A-Z0-9]/g, '') === unhyphenPin;
+    };
+
     // 1. Validar que no sea su propio PIN
-    if (currentUser && currentUser.pin.toUpperCase() === cleanPin) {
+    if (currentUser && pinMatches(currentUser.pin)) {
       setError('No puedes agregarte a ti mismx con tu propio PIN.');
       return;
     }
 
     // 2. Validar que no esté ya agregado en contactos
-    const alreadyContact = contacts.find(c => c.pin.toUpperCase() === cleanPin);
+    const alreadyContact = contacts.find(c => pinMatches(c.pin));
     if (alreadyContact) {
-      setError(`"${alreadyContact.name}" (${cleanPin}) ya está en tu lista de contactos.`);
+      setError(`"${alreadyContact.name}" (${alreadyContact.pin}) ya está en tu lista de contactos.`);
       return;
     }
 
@@ -168,15 +177,17 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
 
     try {
       let resolved: Contact | null = null;
+      const pinCandidates = Array.from(new Set([cleanPin, unhyphenPin, rawUpper].filter(Boolean)));
 
-      // A. Buscar en Supabase en la tabla 'profiles'
+      // A. Buscar en Supabase en la tabla 'profiles' (soporta con o sin guión)
       try {
-        const { data: profile, error: sbError } = await supabase
+        const { data: profilesList, error: sbError } = await supabase
           .from('profiles')
           .select('*')
-          .eq('pin', cleanPin)
-          .maybeSingle();
+          .in('pin', pinCandidates)
+          .limit(1);
 
+        const profile = profilesList?.[0];
         if (profile && !sbError) {
           resolved = {
             id: profile.id,
@@ -187,7 +198,7 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
             status: (profile.status as any) || 'disponible',
             personalMessage: profile.personal_message || '¡Miembro de Burbuja LGBTIQA+! 🫧',
             currentSong: profile.current_song || '',
-            city: profile.city || 'Barquisimeto & Lara',
+            city: profile.city || 'En tu cercanía',
             allowWhatsAppBridge: !!profile.allow_whatsapp_bridge,
             whatsAppNumber: profile.whatsapp_number,
             stories: []
@@ -201,7 +212,7 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
       if (!resolved) {
         try {
           const localDirectory: any[] = JSON.parse(localStorage.getItem('burbuja_local_profiles') || '[]');
-          const lp = localDirectory.find((p: any) => p.pin?.toUpperCase() === cleanPin);
+          const lp = localDirectory.find((p: any) => pinMatches(p.pin));
           if (lp) {
             resolved = {
               id: lp.id || `local-${cleanPin}`,
@@ -212,7 +223,7 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
               status: (lp.status as any) || 'disponible',
               personalMessage: lp.personal_message || '¡Miembro de Burbuja LGBTIQA+! 🫧',
               currentSong: lp.current_song || '',
-              city: lp.city || 'Barquisimeto & Lara',
+              city: lp.city || 'En tu cercanía',
               allowWhatsAppBridge: !!lp.allow_whatsapp_bridge,
               whatsAppNumber: lp.whatsapp_number,
               stories: []
@@ -225,7 +236,7 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
 
       // C. Si aún no se encontró, revisar en contactos disponibles o precargados
       if (!resolved && availableContacts.length > 0) {
-        const foundInAvailable = availableContacts.find(c => c.pin.toUpperCase() === cleanPin);
+        const foundInAvailable = availableContacts.find(c => pinMatches(c.pin));
         if (foundInAvailable) {
           resolved = foundInAvailable;
         }

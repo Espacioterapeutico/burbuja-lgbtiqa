@@ -1276,6 +1276,36 @@ export function App() {
     };
   }, [currentUser?.pin]);
 
+  // Precargar las publicaciones recientes (7 días) de todas las comunidades para las previsualizaciones en vivo
+  useEffect(() => {
+    if (!isLoggedIn || communities.length === 0) return;
+    let cancelled = false;
+    const commIds = communities.map(c => c.id).filter(id => id && id !== 'none');
+
+    Promise.all(
+      commIds.map(async (cid) => {
+        const list = await mediaContentService.fetchCommunityPosts(cid);
+        return list;
+      })
+    ).then((results) => {
+      if (cancelled) return;
+      const flat = results.flat();
+      if (flat.length === 0) return;
+      setPosts(prev => {
+        const byId = new Map<string, CommunityPost>();
+        flat.forEach(p => byId.set(p.id, p));
+        prev.forEach(p => {
+          if (!byId.has(p.id)) byId.set(p.id, p);
+        });
+        return Array.from(byId.values());
+      });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoggedIn, communities.length]);
+
   // MSN Toasts state
   const [toasts, setToasts] = useState<MSNToast[]>([]);
   const [bufferedToastsCount, setBufferedToastsCount] = useState(0);

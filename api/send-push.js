@@ -2,6 +2,13 @@ import crypto from 'node:crypto';
 
 const DEFAULT_SUPABASE_URL = 'https://xszbrilstoutiyksdasl.supabase.co';
 const DEFAULT_SUPABASE_KEY = 'sb_publishable_jOUIW8UWnTkWbAKbGhLTJA_P6eHnrcH';
+const APP_BASE_URL = 'https://burbuja-lgbtiqa.vercel.app';
+
+function toAbsoluteUrl(pathOrUrl) {
+  const s = String(pathOrUrl || '/').trim();
+  if (s.startsWith('http://') || s.startsWith('https://')) return s;
+  return `${APP_BASE_URL}${s.startsWith('/') ? '' : '/'}${s}`;
+}
 
 function base64UrlEncode(input) {
   return Buffer.from(input)
@@ -303,6 +310,9 @@ export default async function handler(req, res) {
     await Promise.all(
       tokens.map(async (token) => {
         const uniqueTag = `${String(tag)}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const absIcon = toAbsoluteUrl(icon);
+        const absBadge = toAbsoluteUrl('/bubble-badge-96.png');
+        const absLink = toAbsoluteUrl(url);
         const fcmPayload = {
           message: {
             token,
@@ -314,8 +324,8 @@ export default async function handler(req, res) {
               title: String(title).slice(0, 120),
               body: String(messageBody).slice(0, 240),
               type: String(type),
-              url: String(url),
-              icon: String(icon),
+              url: absLink,
+              icon: absIcon,
               tag: uniqueTag,
               communityId: String(communityId),
               senderPin: String(senderPin),
@@ -325,13 +335,13 @@ export default async function handler(req, res) {
                 Urgency: type === 'zump' ? 'high' : 'normal',
               },
               notification: {
-                icon: String(icon),
-                badge: '/bubble-badge-96.png',
+                icon: absIcon,
+                badge: absBadge,
                 tag: uniqueTag,
                 renotify: true,
               },
               fcm_options: {
-                link: String(url),
+                link: absLink,
               },
             },
           },

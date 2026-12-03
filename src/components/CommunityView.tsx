@@ -1705,12 +1705,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           {/* Lista de Comentarios */}
           <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
             {activePostCommentList.map((comm) => (
-              <div key={comm.id} className="flex items-start gap-3 p-3 rounded-2xl bg-slate-900/60 border border-slate-800/80">
+              <div key={comm.id} className="flex items-start gap-3 p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800/80">
                 <img
                   src={comm.authorAvatar}
                   alt={comm.authorName}
                   onClick={() => handleOpenUserProfile(comm.authorName, comm.authorAvatar, 'Elle')}
-                  className="w-8 h-8 rounded-full object-cover shrink-0 border border-slate-700 cursor-pointer hover:ring-2 hover:ring-pink-500"
+                  className="w-8 h-8 rounded-full object-cover shrink-0 border border-slate-300 dark:border-slate-700 cursor-pointer hover:ring-2 hover:ring-pink-500"
                 />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-1 mb-1">
@@ -1718,14 +1718,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       onClick={() => handleOpenUserProfile(comm.authorName, comm.authorAvatar, 'Elle')}
                       className="flex items-center gap-1.5 truncate cursor-pointer"
                     >
-                      <span className="font-bold text-xs text-white truncate hover:underline">{comm.authorName}</span>
-                      <span className="text-[9px] font-mono text-pink-300 bg-pink-950/60 px-1 rounded">
+                      <span className="font-bold text-xs text-slate-900 dark:text-white truncate hover:underline">{comm.authorName}</span>
+                      <span className="text-[9px] font-mono text-pink-700 dark:text-pink-300 bg-pink-100 dark:bg-pink-950/60 px-1.5 py-0.5 rounded">
                         {comm.authorPin}
                       </span>
                     </div>
                     <span className="text-[10px] text-slate-500 shrink-0">{comm.timestamp}</span>
                   </div>
-                  <p className="text-xs text-slate-300 leading-relaxed">
+                  <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
                     {comm.text}
                   </p>
                 </div>

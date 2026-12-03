@@ -9,6 +9,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import type { CommunityPost } from '../../types';
+import { supabase } from '../../lib/supabase';
 
 interface CommunityPostLivePreviewProps {
   posts: CommunityPost[];
@@ -25,6 +26,8 @@ export const CommunityPostLivePreview: React.FC<CommunityPostLivePreviewProps> =
   const [isVideoMuted, setIsVideoMuted] = useState(true);
   const [videoProgress, setVideoProgress] = useState(0);
   const [videoTime, setVideoTime] = useState(0);
+  const [dbLikeCount, setDbLikeCount] = useState(0);
+  const [dbCommentCount, setDbCommentCount] = useState(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   // Priorizar siempre la publicación más reciente de imagen o video para la previsualización
@@ -32,6 +35,44 @@ export const CommunityPostLivePreview: React.FC<CommunityPostLivePreviewProps> =
     posts.find((p) => p.type === 'image' || p.type === 'video') ||
     posts.find((p) => p.type === 'text') ||
     posts[0];
+
+  // Cargar conteo real de likes y comentarios persistidos en Supabase para el post previsualizado
+  useEffect(() => {
+    if (!activePost?.id) {
+      setDbLikeCount(0);
+      setDbCommentCount(0);
+      return;
+    }
+    let cancelled = false;
+    const likeCid = `post_like_${activePost.id}`;
+    const commentCid = `post_comment_${activePost.id}`;
+
+    supabase
+      .from('chat_messages')
+      .select('community_id, sender_pronouns, sender_name, id')
+      .in('community_id', [likeCid, commentCid])
+      .then(({ data, error }) => {
+        if (cancelled || error || !data) return;
+        const uniqueLikers = new Set<string>();
+        let comments = 0;
+        data.forEach((row: any) => {
+          if (row.community_id === likeCid) {
+            uniqueLikers.add(String(row.sender_pronouns || row.sender_name || row.id).toUpperCase().trim());
+          } else if (row.community_id === commentCid) {
+            comments += 1;
+          }
+        });
+        setDbLikeCount(uniqueLikers.size);
+        setDbCommentCount(comments);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activePost?.id]);
+
+  const totalLikes = (activePost?.likes || 0) + dbLikeCount;
+  const totalComments = (activePost?.commentsCount || 0) + dbCommentCount;
 
   // Enforce 15-second preview loop
   useEffect(() => {
@@ -124,11 +165,11 @@ export const CommunityPostLivePreview: React.FC<CommunityPostLivePreviewProps> =
             <div className="flex items-center gap-3">
               <span className="flex items-center gap-1 text-rose-500 font-bold">
                 <Heart className="w-3.5 h-3.5 fill-rose-500" />
-                <span>{activePost.likes}</span>
+                <span>{totalLikes}</span>
               </span>
               <span className="flex items-center gap-1 text-slate-400 font-semibold">
                 <MessageCircle className="w-3.5 h-3.5 text-pink-400" />
-                <span>{activePost.commentsCount}</span>
+                <span>{totalComments}</span>
               </span>
             </div>
 
@@ -187,11 +228,11 @@ export const CommunityPostLivePreview: React.FC<CommunityPostLivePreviewProps> =
               <div className="flex items-center gap-3">
                 <span className="flex items-center gap-1 text-rose-500 font-bold">
                   <Heart className="w-3.5 h-3.5 fill-rose-500" />
-                  <span>{activePost.likes}</span>
+                  <span>{totalLikes}</span>
                 </span>
                 <span className="flex items-center gap-1 text-slate-400 font-semibold">
                   <MessageCircle className="w-3.5 h-3.5 text-pink-400" />
-                  <span>{activePost.commentsCount}</span>
+                  <span>{totalComments}</span>
                 </span>
               </div>
 
@@ -287,11 +328,11 @@ export const CommunityPostLivePreview: React.FC<CommunityPostLivePreviewProps> =
               <div className="flex items-center gap-3">
                 <span className="flex items-center gap-1 text-rose-500 font-bold">
                   <Heart className="w-3.5 h-3.5 fill-rose-500" />
-                  <span>{activePost.likes}</span>
+                  <span>{totalLikes}</span>
                 </span>
                 <span className="flex items-center gap-1 text-slate-400 font-semibold">
                   <MessageCircle className="w-3.5 h-3.5 text-pink-400" />
-                  <span>{activePost.commentsCount}</span>
+                  <span>{totalComments}</span>
                 </span>
               </div>
 

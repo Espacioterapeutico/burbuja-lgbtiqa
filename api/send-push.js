@@ -137,6 +137,30 @@ async function resolveTargetTokens({ targetPins, targetCommunityId, excludePin, 
     pinsToQuery = pinsToQuery.filter((p) => p !== cleanExclude);
   }
 
+  // Excluir usuarios que estén en estado Detox / Desconectado para no molestarlos con push
+  const mutedStatuses = new Set(['desconectado', 'detox', 'offline']);
+  let mutedPins = new Set();
+  try {
+    const statusRes = await supabaseFetch(
+      `profiles?select=pin,status&status=in.(desconectado,detox,offline)`
+    );
+    if (statusRes.ok) {
+      const mutedRows = await statusRes.json();
+      mutedPins = new Set(
+        mutedRows
+          .filter((r) => mutedStatuses.has(String(r.status || '').toLowerCase().trim()))
+          .map((r) => String(r.pin || '').toUpperCase().trim())
+          .filter(Boolean)
+      );
+    }
+  } catch {
+    // Si falla la consulta de estado, continuamos sin bloquear entregas normales
+  }
+
+  if (mutedPins.size > 0 && pinsToQuery.length > 0) {
+    pinsToQuery = pinsToQuery.filter((p) => !mutedPins.has(p));
+  }
+
   let queryPath = 'user_fcm_tokens?select=token,user_pin';
   if (broadcastAll) {
     if (cleanExclude) {
@@ -155,7 +179,10 @@ async function resolveTargetTokens({ targetPins, targetCommunityId, excludePin, 
   }
 
   const rows = await tokensRes.json();
-  const uniqueTokens = [...new Set(rows.map((r) => r.token).filter(Boolean))];
+  const filteredRows = mutedPins.size > 0
+    ? rows.filter((r) => !mutedPins.has(String(r.user_pin || '').toUpperCase().trim()))
+    : rows;
+  const uniqueTokens = [...new Set(filteredRows.map((r) => r.token).filter(Boolean))];
   return uniqueTokens;
 }
 

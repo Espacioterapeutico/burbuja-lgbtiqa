@@ -672,6 +672,23 @@ export function App() {
             communitiesCreated: []
           }))
         );
+        // Sincronizar en vivo los pases disponibles y datos del usuario activo desde Supabase
+        const myCleanPin = (currentUser?.pin || '').toUpperCase().trim();
+        const myRow = data.find(
+          (p: any) =>
+            p.id === currentUser.id ||
+            (myCleanPin && String(p.pin || '').toUpperCase().trim() === myCleanPin)
+        );
+        if (myRow && typeof myRow.invitations_remaining === 'number') {
+          setCurrentUser((prev) => {
+            if (prev.invitationsRemaining === myRow.invitations_remaining) return prev;
+            const nextUser = { ...prev, invitationsRemaining: myRow.invitations_remaining };
+            try {
+              localStorage.setItem('burbuja_user_session', JSON.stringify(nextUser));
+            } catch {}
+            return nextUser;
+          });
+        }
       }
     });
 
@@ -1353,6 +1370,17 @@ export function App() {
   const isDetoxActive = currentUser?.status === 'desconectado';
 
   const triggerMsnToast = (toast: MSNToast) => {
+    // Si el usuario está en modo Detox / Desconectado, silenciar notificaciones entrantes
+    if (
+      isDetoxActive &&
+      (toast.id.startsWith('toast-dm-') ||
+        toast.id.startsWith('toast-incoming-req-') ||
+        toast.id.startsWith('toast-comm-inv-') ||
+        toast.id.startsWith('toast-fcm-') ||
+        toast.id.startsWith('toast-push-'))
+    ) {
+      return;
+    }
     playMsnOnlineChime();
     setToasts(prev => [...prev.slice(-2), toast]);
     setTimeout(() => {

@@ -1495,7 +1495,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
       {/* 3. Panel de Comentarios de la Publicación (Slide-up Bottom Sheet) */}
       {activeCommentsPostId && activeCommentPost && (
-        <div className="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-slate-950/98 backdrop-blur-2xl border-l border-slate-800 shadow-2xl flex flex-col justify-between animate-in slide-in-from-right duration-300">
+        <div className="fixed inset-y-0 right-0 z-[85] w-full max-w-md bg-slate-950/98 backdrop-blur-2xl border-l border-slate-800 shadow-2xl flex flex-col justify-between animate-in slide-in-from-right duration-300">
           {/* Header de Comentarios */}
           <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/90">
             <div>
@@ -1559,19 +1559,19 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           </div>
 
           {/* Formulario para agregar comentario */}
-          <form onSubmit={handleAddPostComment} className="p-3 bg-slate-900 border-t border-slate-800">
+          <form onSubmit={handleAddPostComment} className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-slate-900 border-t border-slate-800 shrink-0">
             <div className="flex items-center gap-2">
               <input
                 type="text"
                 placeholder="Escribe un comentario..."
                 value={newCommentText}
                 onChange={(e) => setNewCommentText(e.target.value)}
-                className="flex-1 bg-slate-950 border border-slate-700 focus:border-pink-500 rounded-2xl py-2.5 px-4 text-xs text-white placeholder:text-slate-500 focus:outline-none"
+                className="flex-1 min-w-0 bg-slate-950 border border-slate-700 focus:border-pink-500 rounded-2xl py-2.5 px-4 text-xs text-white placeholder:text-slate-500 focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={!newCommentText.trim()}
-                className="p-2.5 rounded-2xl bg-pink-600 hover:bg-pink-500 disabled:opacity-40 text-white transition-colors"
+                className="keep-white p-2.5 rounded-2xl bg-pink-600 hover:bg-pink-500 disabled:opacity-40 text-white transition-colors shrink-0 cursor-pointer"
               >
                 <Send className="w-4 h-4" />
               </button>
@@ -1582,7 +1582,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
       {/* 4. Panel de Chat Grupal Desplegable (Con Audio, Foto Instantánea y Perfiles al Clic) */}
       {isChatOpen && (
-        <div className="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-slate-950/98 backdrop-blur-2xl border-l border-slate-800 shadow-2xl flex flex-col justify-between animate-in slide-in-from-right duration-300">
+        <div className="fixed inset-y-0 right-0 z-[85] w-full max-w-md bg-slate-950/98 backdrop-blur-2xl border-l border-slate-800 shadow-2xl flex flex-col justify-between animate-in slide-in-from-right duration-300">
           {/* Chat Top Bar */}
           <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/90">
             <div className="flex items-center gap-2.5">

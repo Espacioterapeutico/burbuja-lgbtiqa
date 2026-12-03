@@ -290,12 +290,12 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
   };
 
   const handleSwipeStart = (clientX: number) => {
-    if (isBlurBrushActive) return;
+    if (isBlurBrushActive || activeTool === 'text' || activeTool === 'stickers') return;
     swipeStartXRef.current = clientX;
   };
 
   const handleSwipeEnd = (clientX: number) => {
-    if (isBlurBrushActive || swipeStartXRef.current === null) return;
+    if (isBlurBrushActive || activeTool === 'text' || activeTool === 'stickers' || swipeStartXRef.current === null) return;
     const dx = clientX - swipeStartXRef.current;
     swipeStartXRef.current = null;
     if (Math.abs(dx) > 45) {
@@ -1122,7 +1122,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
             <input ref={photoInputRef} type="file" accept="image/*" multiple className="hidden" onChange={handleSelectPhotoFile} />
             <input ref={videoInputRef} type="file" accept="video/*" className="hidden" onChange={handleSelectVideoFile} />
             <input ref={videoOverlayImgInputRef} type="file" accept="image/*" className="hidden" onChange={handleSelectVideoOverlayImage} />
-            <input ref={localMusicInputRef} type="file" accept="audio/*" className="hidden" onChange={handleSelectLocalMusic} />
+            <input ref={localMusicInputRef} type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac,.flac" className="hidden" onChange={handleSelectLocalMusic} />
 
             {/* CÁMARA EN VIVO (FOTO O VIDEO) */}
             {isCameraOpen && (mode === 'image' || mode === 'video') && (

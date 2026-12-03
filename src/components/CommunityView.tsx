@@ -1493,20 +1493,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         </div>
       )}
 
-      {/* 3. Panel de Comentarios de la Publicación (Slide-up Bottom Sheet) */}
+      {/* 3. Panel de Comentarios de la Publicación (Siempre por encima de la barra inferior) */}
       {activeCommentsPostId && activeCommentPost && (
-        <div className="fixed inset-y-0 right-0 z-[85] w-full max-w-md bg-slate-950/98 backdrop-blur-2xl border-l border-slate-800 shadow-2xl flex flex-col justify-between animate-in slide-in-from-right duration-300">
+        <div className="fixed top-0 bottom-[74px] sm:bottom-0 right-0 z-[95] w-full max-w-md bg-white dark:bg-slate-950/98 backdrop-blur-2xl border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col justify-between animate-in slide-in-from-right duration-300">
           {/* Header de Comentarios */}
-          <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/90">
+          <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-white dark:bg-slate-900/90 shrink-0">
             <div>
-              <h3 className="font-bold text-sm text-white flex items-center gap-2">
-                <MessageCircle className="w-4 h-4 text-pink-400" />
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                <MessageCircle className="w-4 h-4 text-pink-500" />
                 <span>Comentarios</span>
-                <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-full bg-pink-950 text-pink-300 border border-pink-800/50">
+                <span className="keep-white text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-pink-600 text-white">
                   {activePostCommentList.length + activeCommentPost.commentsCount}
                 </span>
               </h3>
-              <p className="text-[11px] text-slate-400 truncate max-w-xs mt-0.5">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-xs mt-0.5">
                 Publicación de {activeCommentPost.creatorName}
               </p>
             </div>

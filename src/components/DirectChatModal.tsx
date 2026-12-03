@@ -150,6 +150,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const voiceTimerRef = useRef<any>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   if (!isOpen || !contact) return null;
 
@@ -328,6 +329,14 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chatList]);
+
+  // Auto-ajustar altura del textarea conforme el usuario escribe (hasta ~5 líneas)
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 124)}px`;
+  }, [inputMessage]);
 
   // Toggle reproducción de nota de voz
   const handleTogglePlayVoice = (id: string, durationSeconds: number) => {
@@ -1099,7 +1108,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSendMessage} className="flex items-center gap-1 sm:gap-1.5 w-full min-w-0">
+          <form onSubmit={handleSendMessage} className="flex items-end gap-1 sm:gap-1.5 w-full min-w-0">
             {/* Botón Zumbido (Nudge Retro) */}
             <button
               type="button"
@@ -1144,13 +1153,22 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
               <Mic className="w-4 h-4" />
             </button>
 
-            {/* Input Texto */}
-            <input
-              type="text"
+            {/* Input Texto Auto-expandible */}
+            <textarea
+              ref={textareaRef}
+              rows={1}
               placeholder={`Mensaje para ${contact.name.split(' ')[0]}...`}
               value={inputMessage}
               onChange={(e) => setInputMessage(e.target.value)}
-              className="flex-1 min-w-0 w-full bg-slate-950 border border-slate-800 focus:border-pink-500 rounded-xl px-2.5 sm:px-3.5 py-2 sm:py-2.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && window.innerWidth >= 640) {
+                  e.preventDefault();
+                  if (inputMessage.trim() || attachedPhoto) {
+                    handleSendMessage(e as unknown as React.FormEvent);
+                  }
+                }
+              }}
+              className="flex-1 min-w-0 w-full bg-slate-950 border border-slate-800 focus:border-pink-500 rounded-xl px-2.5 sm:px-3.5 py-2 sm:py-2.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none resize-none overflow-y-auto leading-relaxed max-h-[124px]"
             />
 
             {/* Botón Enviar */}

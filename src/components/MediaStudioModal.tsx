@@ -26,7 +26,8 @@ import {
   Image as ImageIcon,
   Wand2,
   Smile,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Crop
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import type { PostType, VoiceEffect } from '../types';
@@ -36,6 +37,8 @@ import { mediaContentService, type MusicSearchResult } from '../services/mediaCo
 import { compressVideoFile } from '../utils/videoCompressor';
 import { useBackHandler } from '../utils/navigationManager';
 import { TextBubbleFrame } from './TextBubbleFrame';
+import { ImageCropModal } from './ImageCropModal';
+import { appendAudioFragment, formatSeconds } from '../utils/audioFragment';
 
 export interface MediaStudioPayload {
   type: PostType;
@@ -175,6 +178,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
   const [photoTextPos, setPhotoTextPos] = useState({ x: 0.5, y: 0.78 });
   const [stickers, setStickers] = useState<PlacedSticker[]>([]);
   const [isBlurBrushActive, setIsBlurBrushActive] = useState(false);
+  const [isPhotoCropOpen, setIsPhotoCropOpen] = useState(false);
   const [blurStrokes, setBlurStrokes] = useState<BlurStroke[]>([]);
   const [isDrawingBlur, setIsDrawingBlur] = useState(false);
   const photoCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -208,6 +212,9 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
   const [selectedMusicUrl, setSelectedMusicUrl] = useState<string>('');
   const [localMusicFile, setLocalMusicFile] = useState<File | null>(null);
   const [playingPreviewUrl, setPlayingPreviewUrl] = useState<string | null>(null);
+  const [musicDuration, setMusicDuration] = useState<number>(30);
+  const [musicStart, setMusicStart] = useState<number>(0);
+  const [musicClipLength, setMusicClipLength] = useState<number>(30); // 0 = completa
   const musicAudioRef = useRef<HTMLAudioElement | null>(null);
   const localMusicInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -653,7 +660,67 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
     }
   };
 
-  // --- MUSIC SEARCH & LOCAL UPLOAD ---
+  // --- MUSIC SEARCH, LIVE PREVIEW & FRAGMENT SELECTOR ---
+  const effectiveMusicEnd =
+    musicClipLength > 0 && musicDuration > 0
+      ? Math.min(musicDuration, musicStart + musicClipLength)
+      : musicDuration > 0
+      ? musicDuration
+      : undefined;
+
+  const playMusicFragment = (url: string, startSec: number, endSec?: number) => {
+    if (!musicAudioRef.current) musicAudioRef.current = new Audio();
+    const audio = musicAudioRef.current;
+
+    const applyRangeAndPlay = () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        setMusicDuration(Math.floor(audio.duration));
+      }
+      const safeStart = Math.max(0, startSec);
+      try {
+        audio.currentTime = safeStart;
+      } catch {
+        // ignore if metadata not ready yet
+      }
+      audio.ontimeupdate = () => {
+        if (endSec && endSec > safeStart && audio.currentTime >= endSec) {
+          audio.currentTime = safeStart;
+        }
+      };
+      audio.onended = () => {
+        if (url === selectedMusicUrl) {
+          audio.currentTime = safeStart;
+          audio.play().catch(() => setPlayingPreviewUrl(null));
+        } else {
+          setPlayingPreviewUrl(null);
+        }
+      };
+      audio.play().then(() => setPlayingPreviewUrl(url)).catch(() => {});
+    };
+
+    if (audio.src !== url) {
+      audio.src = url;
+      audio.onloadedmetadata = () => {
+        const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? Math.floor(audio.duration) : 30;
+        setMusicDuration(dur);
+        const boundedEnd = endSec ? Math.min(dur, endSec) : dur;
+        try {
+          audio.currentTime = Math.min(startSec, Math.max(0, dur - 1));
+        } catch {
+          // ignore
+        }
+        audio.ontimeupdate = () => {
+          if (boundedEnd > startSec && audio.currentTime >= boundedEnd) {
+            audio.currentTime = startSec;
+          }
+        };
+      };
+      applyRangeAndPlay();
+    } else {
+      applyRangeAndPlay();
+    }
+  };
+
   const handleSearchMusic = async () => {
     if (!musicQuery.trim()) return;
     setIsSearchingMusic(true);
@@ -668,21 +735,49 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
       musicAudioRef.current.pause();
       setPlayingPreviewUrl(null);
     } else {
-      musicAudioRef.current.src = url;
-      musicAudioRef.current.play().catch(() => {});
-      setPlayingPreviewUrl(url);
-      musicAudioRef.current.onended = () => setPlayingPreviewUrl(null);
+      if (url === selectedMusicUrl) {
+        playMusicFragment(url, musicStart, effectiveMusicEnd);
+      } else {
+        musicAudioRef.current.ontimeupdate = null;
+        musicAudioRef.current.src = url;
+        musicAudioRef.current.play().catch(() => {});
+        setPlayingPreviewUrl(url);
+        musicAudioRef.current.onended = () => setPlayingPreviewUrl(null);
+      }
     }
+  };
+
+  const handleSelectTrackForPost = (trackName: string, url: string, file: File | null = null) => {
+    setLocalMusicFile(file);
+    setSelectedMusicTrack(trackName);
+    setSelectedMusicUrl(url);
+    setMusicStart(0);
+    setMusicClipLength(30);
+    setMusicDuration(30);
+    // Reproducir de inmediato al elegir la canción para escuchar el fragmento en vivo
+    playMusicFragment(url, 0, 30);
   };
 
   const handleSelectLocalMusic = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setLocalMusicFile(file);
-    setSelectedMusicTrack(file.name.replace(/\.[^.]+$/, ''));
-    setSelectedMusicUrl(URL.createObjectURL(file));
-    setActiveTool('none');
+    const objUrl = URL.createObjectURL(file);
+    const cleanName = file.name.replace(/\.[^.]+$/, '');
+    handleSelectTrackForPost(cleanName, objUrl, file);
     e.target.value = '';
+  };
+
+  const handleRemoveSelectedMusic = () => {
+    if (musicAudioRef.current) {
+      musicAudioRef.current.pause();
+      musicAudioRef.current.ontimeupdate = null;
+    }
+    setPlayingPreviewUrl(null);
+    setSelectedMusicTrack('');
+    setSelectedMusicUrl('');
+    setLocalMusicFile(null);
+    setMusicStart(0);
+    setMusicDuration(30);
   };
 
   // --- AUDIO RECORDER + VOICE DISTORTION ---
@@ -781,6 +876,13 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
       if (localMusicFile) {
         const musicRes = await storageService.uploadMedia(localMusicFile, 'audio');
         finalMusicUrl = musicRes.url;
+      }
+      if (finalMusicUrl) {
+        const endSec =
+          musicClipLength > 0 && musicDuration > 0
+            ? Math.min(musicDuration, musicStart + musicClipLength)
+            : undefined;
+        finalMusicUrl = appendAudioFragment(finalMusicUrl, musicStart, endSec);
       }
 
       if (mode === 'image') {
@@ -1268,15 +1370,45 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                     </div>
                   )}
 
-                  {selectedMusicTrack && (
-                    <div className="absolute bottom-3 left-3 z-20 max-w-[65%] px-3 py-1 rounded-full bg-black/70 backdrop-blur-md border border-pink-400/40 text-[11px] font-bold flex items-center gap-1.5 truncate" style={{ color: '#fbcfe8' }}>
-                      <Music className="w-3.5 h-3.5 text-pink-400 shrink-0 animate-pulse" />
+                  {selectedMusicTrack && selectedMusicUrl && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleTogglePreviewSong(selectedMusicUrl);
+                      }}
+                      className="absolute bottom-16 left-3 z-20 max-w-[68%] px-3 py-1.5 rounded-full bg-black/75 hover:bg-black/90 backdrop-blur-md border border-pink-400/50 text-[11px] font-bold flex items-center gap-1.5 truncate cursor-pointer active:scale-95 transition-transform"
+                      style={{ color: '#fbcfe8' }}
+                      title="Tocar para reproducir o pausar música"
+                    >
+                      {playingPreviewUrl === selectedMusicUrl ? (
+                        <Pause className="w-3.5 h-3.5 text-pink-400 shrink-0" />
+                      ) : (
+                        <Play className="w-3.5 h-3.5 text-pink-400 shrink-0" />
+                      )}
                       <span className="truncate">{selectedMusicTrack}</span>
-                    </div>
+                      <span className="text-[9px] text-pink-200/80 shrink-0">
+                        {formatSeconds(musicStart)}–{formatSeconds(effectiveMusicEnd || musicDuration)}
+                      </span>
+                    </button>
                   )}
 
                   {/* BARRA LATERAL DERECHA FLOTANTE (ESTILO TIKTOK / IG) */}
-                  <div className="absolute right-2.5 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-2.5">
+                  <div className="absolute right-2.5 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTool('none');
+                        setIsBlurBrushActive(false);
+                        setIsPhotoCropOpen(true);
+                      }}
+                      className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-90 transition-transform"
+                    >
+                      <div className="p-2.5 rounded-full bg-black/60 border border-white/20 backdrop-blur-md shadow-lg" style={{ color: '#ffffff' }}>
+                        <Crop className="w-4 h-4" />
+                      </div>
+                      <span className="text-[9px] font-bold drop-shadow" style={{ color: '#ffffff' }}>Recortar</span>
+                    </button>
                     {[
                       { id: 'text' as ActiveToolDrawer, label: 'Texto', icon: <Type className="w-4 h-4" /> },
                       { id: 'filters' as ActiveToolDrawer, label: 'Filtros', icon: <SlidersHorizontal className="w-4 h-4" /> },
@@ -1457,11 +1589,27 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                     </div>
                   )}
 
-                  {selectedMusicTrack && (
-                    <div className="absolute bottom-3 left-3 z-20 max-w-[65%] px-3 py-1 rounded-full bg-black/70 backdrop-blur-md border border-pink-400/40 text-[11px] font-bold flex items-center gap-1.5 truncate" style={{ color: '#fbcfe8' }}>
-                      <Music className="w-3.5 h-3.5 text-pink-400 shrink-0 animate-pulse" />
+                  {selectedMusicTrack && selectedMusicUrl && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleTogglePreviewSong(selectedMusicUrl);
+                      }}
+                      className="absolute bottom-3 left-3 z-20 max-w-[68%] px-3 py-1.5 rounded-full bg-black/75 hover:bg-black/90 backdrop-blur-md border border-pink-400/50 text-[11px] font-bold flex items-center gap-1.5 truncate cursor-pointer active:scale-95 transition-transform"
+                      style={{ color: '#fbcfe8' }}
+                      title="Tocar para reproducir o pausar música"
+                    >
+                      {playingPreviewUrl === selectedMusicUrl ? (
+                        <Pause className="w-3.5 h-3.5 text-pink-400 shrink-0" />
+                      ) : (
+                        <Play className="w-3.5 h-3.5 text-pink-400 shrink-0" />
+                      )}
                       <span className="truncate">{selectedMusicTrack}</span>
-                    </div>
+                      <span className="text-[9px] text-pink-200/80 shrink-0">
+                        {formatSeconds(musicStart)}–{formatSeconds(effectiveMusicEnd || musicDuration)}
+                      </span>
+                    </button>
                   )}
 
                   {/* BARRA LATERAL DERECHA FLOTANTE PARA VIDEO */}
@@ -1904,7 +2052,96 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                 )}
 
                 {activeTool === 'music' && (
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
+                    {/* Tarjeta de canción seleccionada + Selector de fragmento en vivo */}
+                    {selectedMusicUrl && selectedMusicTrack && (
+                      <div className="p-2.5 rounded-2xl bg-slate-950 border border-pink-500/40 space-y-2">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleTogglePreviewSong(selectedMusicUrl)}
+                            className="p-2 rounded-xl bg-pink-600 text-white shrink-0 cursor-pointer active:scale-95"
+                            title={playingPreviewUrl === selectedMusicUrl ? 'Pausar' : 'Escuchar fragmento'}
+                          >
+                            {playingPreviewUrl === selectedMusicUrl ? (
+                              <Pause className="w-3.5 h-3.5" />
+                            ) : (
+                              <Play className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-black truncate" style={{ color: '#ffffff' }}>
+                              🎵 {selectedMusicTrack}
+                            </p>
+                            <p className="text-[10px] font-bold text-pink-300">
+                              Fragmento: {formatSeconds(musicStart)} → {formatSeconds(effectiveMusicEnd || musicDuration)} (Total {formatSeconds(musicDuration)})
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleRemoveSelectedMusic}
+                            className="p-1.5 rounded-lg bg-rose-950/80 text-rose-300 hover:bg-rose-900 cursor-pointer shrink-0"
+                            title="Quitar canción"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        {/* Slider para elegir el segundo exacto de inicio */}
+                        {musicDuration > 5 && (
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-[10px] font-bold" style={{ color: '#cbd5e1' }}>
+                              <span>Elige el inicio del fragmento</span>
+                              <span className="text-pink-400">{formatSeconds(musicStart)}</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={Math.max(0, musicDuration - Math.min(musicDuration, musicClipLength > 0 ? Math.min(musicClipLength, 5) : 5))}
+                              step={1}
+                              value={musicStart}
+                              onChange={(e) => {
+                                const nextStart = Number(e.target.value);
+                                setMusicStart(nextStart);
+                                const nextEnd =
+                                  musicClipLength > 0 ? Math.min(musicDuration, nextStart + musicClipLength) : musicDuration;
+                                playMusicFragment(selectedMusicUrl, nextStart, nextEnd);
+                              }}
+                              className="w-full accent-pink-500"
+                            />
+                          </div>
+                        )}
+
+                        {/* Duración del fragmento */}
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-bold shrink-0" style={{ color: '#94a3b8' }}>Duración:</span>
+                          {[
+                            { val: 15, label: '15s' },
+                            { val: 30, label: '30s' },
+                            { val: 45, label: '45s' },
+                            { val: 0, label: 'Completa' }
+                          ].map((opt) => (
+                            <button
+                              key={opt.val}
+                              type="button"
+                              onClick={() => {
+                                setMusicClipLength(opt.val);
+                                const nextEnd = opt.val > 0 ? Math.min(musicDuration, musicStart + opt.val) : musicDuration;
+                                playMusicFragment(selectedMusicUrl, musicStart, nextEnd);
+                              }}
+                              className={`flex-1 py-1 rounded-lg text-[10px] font-black border cursor-pointer ${
+                                musicClipLength === opt.val
+                                  ? 'bg-pink-600 border-pink-400 text-white'
+                                  : 'bg-slate-900 border-slate-800 text-slate-300'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     <div className="flex gap-1.5">
                       <input
                         type="text"
@@ -1952,12 +2189,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                             <button
                               type="button"
                               onClick={() => {
-                                setSelectedMusicTrack(`${track.trackName} - ${track.artistName}`);
-                                setSelectedMusicUrl(track.previewUrl);
-                                setLocalMusicFile(null);
-                                setActiveTool('none');
-                                if (musicAudioRef.current) musicAudioRef.current.pause();
-                                setPlayingPreviewUrl(null);
+                                handleSelectTrackForPost(`${track.trackName} - ${track.artistName}`, track.previewUrl, null);
                               }}
                               className="px-2.5 py-1 rounded-lg bg-pink-600 text-[10px] font-bold shrink-0 cursor-pointer"
                               style={{ color: '#ffffff' }}
@@ -2100,6 +2332,23 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
           )}
         </div>
       </div>
+
+      <ImageCropModal
+        isOpen={isPhotoCropOpen}
+        imageSrc={rawImageUrl}
+        defaultAspect={target === 'story' ? '9:16' : '4:5'}
+        title="Recortar foto"
+        onCancel={() => setIsPhotoCropOpen(false)}
+        onApply={(croppedDataUrl) => {
+          setIsPhotoCropOpen(false);
+          setPhotoSlides((prev) =>
+            prev.map((s, idx) =>
+              idx === activePhotoSlideIdx ? { ...s, rawSrc: croppedDataUrl, bakedDataUrl: undefined } : s
+            )
+          );
+          loadImageIntoEditor(croppedDataUrl, false, filterIndex);
+        }}
+      />
     </div>
   );
 };

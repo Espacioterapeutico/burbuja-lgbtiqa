@@ -18,6 +18,7 @@ import confetti from 'canvas-confetti';
 import type { Contact } from '../types';
 import { VOICE_EFFECT_OPTIONS } from '../utils/voiceEffects';
 import { useBackHandler } from '../utils/navigationManager';
+import { parseAudioFragment } from '../utils/audioFragment';
 import { TextBubbleFrame } from './TextBubbleFrame';
 
 function formatStoryRelativeAge(createdAt?: string, fallback?: string): string {
@@ -138,13 +139,34 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
     if (!musicRef.current) {
       musicRef.current = new Audio();
     }
-    musicRef.current.src = currentStory.musicPreviewUrl;
-    musicRef.current.muted = isMuted;
-    musicRef.current.loop = true;
-    musicRef.current.play().catch(() => {});
+    const audio = musicRef.current;
+    const frag = parseAudioFragment(currentStory.musicPreviewUrl);
+    audio.src = frag.baseUrl;
+    audio.muted = isMuted;
+    audio.loop = !frag.end;
+    audio.onloadedmetadata = () => {
+      if (frag.start > 0) {
+        try {
+          audio.currentTime = frag.start;
+        } catch {
+          // ignore
+        }
+      }
+    };
+    audio.ontimeupdate = () => {
+      if (frag.end && audio.currentTime >= frag.end) {
+        audio.currentTime = frag.start;
+      }
+    };
+    audio.onended = () => {
+      audio.currentTime = frag.start;
+      audio.play().catch(() => {});
+    };
+    audio.play().catch(() => {});
 
     return () => {
-      musicRef.current?.pause();
+      audio.pause();
+      audio.ontimeupdate = null;
     };
   }, [isOpen, currentStory?.id, currentStory?.musicPreviewUrl]);
 

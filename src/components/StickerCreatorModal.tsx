@@ -10,10 +10,12 @@ import {
   Scissors,
   Check,
   Loader2,
-  Type
+  Type,
+  Crop
 } from 'lucide-react';
 import { stickerService, type LocalSticker } from '../services/stickerService';
 import { useBackHandler } from '../utils/navigationManager';
+import { ImageCropModal } from './ImageCropModal';
 
 interface StickerCreatorModalProps {
   isOpen: boolean;
@@ -34,6 +36,7 @@ export const StickerCreatorModal: React.FC<StickerCreatorModalProps> = ({
 
   // Image sticker state
   const [rawImgSrc, setRawImgSrc] = useState<string | null>(null);
+  const [isCropOpen, setIsCropOpen] = useState(false);
   const [shape, setShape] = useState<StickerShape>('rounded');
   const [withWhiteBorder, setWithWhiteBorder] = useState(true);
   const [stickerText, setStickerText] = useState('');
@@ -58,6 +61,7 @@ export const StickerCreatorModal: React.FC<StickerCreatorModalProps> = ({
     if (!isOpen) {
       setErrorMsg(null);
       setRawImgSrc(null);
+      setIsCropOpen(false);
       setStickerText('');
       setVideoFile(null);
       setVideoUrl(null);
@@ -382,13 +386,24 @@ export const StickerCreatorModal: React.FC<StickerCreatorModalProps> = ({
                   />
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => imgInputRef.current?.click()}
-                  className="w-full py-1.5 text-[11px] font-bold text-cyan-400 cursor-pointer"
-                >
-                  Cambiar imagen
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsCropOpen(true)}
+                    className="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-pink-500/40 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    style={{ color: '#f9a8d4' }}
+                  >
+                    <Crop className="w-3.5 h-3.5" />
+                    Recortar imagen
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => imgInputRef.current?.click()}
+                    className="flex-1 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold text-cyan-400 cursor-pointer"
+                  >
+                    Cambiar imagen
+                  </button>
+                </div>
               </>
             )
           ) : (
@@ -510,6 +525,24 @@ export const StickerCreatorModal: React.FC<StickerCreatorModalProps> = ({
           </button>
         </div>
       </div>
+
+      <ImageCropModal
+        isOpen={isCropOpen}
+        imageSrc={rawImgSrc}
+        defaultAspect="1:1"
+        title="Recortar Sticker"
+        onCancel={() => setIsCropOpen(false)}
+        onApply={(croppedDataUrl) => {
+          setIsCropOpen(false);
+          setRawImgSrc(croppedDataUrl);
+          const img = new Image();
+          img.onload = () => {
+            loadedImgRef.current = img;
+            drawImageSticker();
+          };
+          img.src = croppedDataUrl;
+        }}
+      />
     </div>
   );
 };

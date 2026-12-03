@@ -42,6 +42,7 @@ import confetti from 'canvas-confetti';
 import type { Community, CommunityPost, ChatMessage, UserProfile, CommunityRole, Contact, PostType } from '../types';
 import { playZumpSound, playVoiceNoteAudio, stopVoiceNoteAudio } from '../utils/sound';
 import { pushNotificationService } from '../services/pushNotificationService';
+import { parseAudioFragment } from '../utils/audioFragment';
 import { build7525Feed } from '../utils/feedAlgorithm';
 import { useBackHandler } from '../utils/navigationManager';
 import { MediaStudioModal, type MediaStudioPayload } from './MediaStudioModal';
@@ -1272,12 +1273,36 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           if (!postMusicAudioRef.current) postMusicAudioRef.current = new Audio();
                           if (playingPostMusicId === post.id) {
                             postMusicAudioRef.current.pause();
+                            postMusicAudioRef.current.ontimeupdate = null;
                             setPlayingPostMusicId(null);
                           } else {
-                            postMusicAudioRef.current.src = post.musicPreviewUrl;
-                            postMusicAudioRef.current.play().catch(() => {});
+                            const frag = parseAudioFragment(post.musicPreviewUrl);
+                            const audio = postMusicAudioRef.current;
+                            audio.src = frag.baseUrl;
+                            audio.onloadedmetadata = () => {
+                              if (frag.start > 0) {
+                                try {
+                                  audio.currentTime = frag.start;
+                                } catch {
+                                  // ignore
+                                }
+                              }
+                            };
+                            audio.ontimeupdate = () => {
+                              if (frag.end && audio.currentTime >= frag.end) {
+                                audio.currentTime = frag.start;
+                              }
+                            };
+                            if (frag.start > 0) {
+                              try {
+                                audio.currentTime = frag.start;
+                              } catch {
+                                // wait for loadedmetadata
+                              }
+                            }
+                            audio.play().catch(() => {});
                             setPlayingPostMusicId(post.id);
-                            postMusicAudioRef.current.onended = () => setPlayingPostMusicId(null);
+                            audio.onended = () => setPlayingPostMusicId(null);
                           }
                         } else {
                           setIsMuted(!isMuted);

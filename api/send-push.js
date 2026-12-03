@@ -242,10 +242,11 @@ async function normalizeIncomingBody(rawBody) {
         }
       }
 
-      // Ignorar canales internos de metadatos (posts, historias, likes, comentarios, reacciones)
+      // Ignorar canales internos de metadatos (posts, historias, likes, comentarios, reacciones, tableros de juegos)
       if (
         communityId.startsWith('post_') ||
-        communityId.startsWith('story_')
+        communityId.startsWith('story_') ||
+        communityId.startsWith('game_state_')
       ) {
         return { targetPins: [] };
       }

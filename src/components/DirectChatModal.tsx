@@ -20,7 +20,8 @@ import {
   Sticker,
   Reply,
   Pencil,
-  Plus
+  Plus,
+  Gamepad2
 } from 'lucide-react';
 import type { Contact, UserProfile, ChatMessage } from '../types';
 import { playVoiceNoteAudio, stopVoiceNoteAudio, playZumpSound, triggerZumpVibration } from '../utils/sound';
@@ -33,6 +34,7 @@ import { StickerPickerPanel } from './StickerPickerPanel';
 import { StickerCreatorModal } from './StickerCreatorModal';
 import { ContactProfileModal } from './ContactProfileModal';
 import { StickerMessageView } from './StickerMessageView';
+import { GameRoomModal } from './games/GameRoomModal';
 
 function parseReplyMessage(rawText: string): {
   replyTo: { senderName: string; text: string; targetId?: string; thumbUrl?: string } | null;
@@ -168,6 +170,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
   const [isStickerCreatorOpen, setIsStickerCreatorOpen] = useState(false);
   const [stickerRefreshKey, setStickerRefreshKey] = useState(0);
   const [isContactProfileOpen, setIsContactProfileOpen] = useState(false);
+  const [isGameRoomOpen, setIsGameRoomOpen] = useState(false);
   const [replyingTo, setReplyingTo] = useState<{ id: string; senderName: string; text: string } | null>(null);
 
   // Manejo de gestos hacia atrás / Back button nativo
@@ -1264,8 +1267,17 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
           </div>
         </div>
 
-        {/* Botones de Cabecera: 3 Punticos + Cerrar */}
+        {/* Botones de Cabecera: Juegos 🎮 + 3 Punticos + Cerrar */}
         <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsGameRoomOpen(true)}
+            className="p-1.5 rounded-full text-pink-400 hover:text-white bg-pink-500/15 hover:bg-pink-600 border border-pink-500/30 transition-colors cursor-pointer active:scale-95"
+            title="Jugar Ajedrez o Ludo en vivo 🎮"
+          >
+            <Gamepad2 className="w-4 h-4" />
+          </button>
+
           {/* Menú de 3 Punticos */}
           <div className="relative">
             <button
@@ -2033,6 +2045,17 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
         contact={contact}
         isOpen={isContactProfileOpen}
         onClose={() => setIsContactProfileOpen(false)}
+      />
+
+      {/* Salón de Juegos 1 a 1 (Ajedrez y Ludo con burbuja flotante de chat) */}
+      <GameRoomModal
+        isOpen={isGameRoomOpen}
+        onClose={() => setIsGameRoomOpen(false)}
+        roomId={directChatId}
+        chatChannelId={directChatId}
+        roomTitle={`Chat con ${contact.name}`}
+        currentUser={currentUser}
+        isCommunity={false}
       />
     </div>
   );

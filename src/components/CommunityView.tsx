@@ -36,7 +36,8 @@ import {
   Type,
   EyeOff,
   Eye,
-  Trash2
+  Trash2,
+  Gamepad2
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import type { Community, CommunityPost, ChatMessage, UserProfile, CommunityRole, Contact, PostType } from '../types';
@@ -45,6 +46,7 @@ import { pushNotificationService } from '../services/pushNotificationService';
 import { authService } from '../services/authService';
 import { parseAudioFragment } from '../utils/audioFragment';
 import { supabase } from '../lib/supabase';
+import { GameRoomModal } from './games/GameRoomModal';
 import { build7525Feed } from '../utils/feedAlgorithm';
 import { useBackHandler } from '../utils/navigationManager';
 import { MediaStudioModal, type MediaStudioPayload } from './MediaStudioModal';
@@ -195,6 +197,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   onInviteContactToCommunity
 }) => {
   const [isChatOpen, setIsChatOpen] = useState(false);
+  const [isGameRoomOpen, setIsGameRoomOpen] = useState(false);
   const [isMediaMenuOpen, setIsMediaMenuOpen] = useState(false);
   const [isStudioOpen, setIsStudioOpen] = useState(false);
   const [studioInitialMode, setStudioInitialMode] = useState<PostType>('image');
@@ -1056,8 +1059,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           </div>
         </div>
 
-        {/* Botón Chat Grupal / Quorum */}
+        {/* Botón Juegos 🎮 + Chat Grupal / Quorum */}
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setIsGameRoomOpen(true)}
+            className="keep-white p-2 rounded-full bg-gradient-to-tr from-pink-600 to-purple-600 hover:brightness-110 text-white backdrop-blur-md border border-white/25 transition-all active:scale-95 shadow-md cursor-pointer"
+            title="Salón de Juegos de la comunidad (Ajedrez / Ludo) 🎮"
+          >
+            <Gamepad2 className="w-4 h-4" />
+          </button>
           <button
             onClick={() => setIsChatOpen(true)}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold backdrop-blur-md transition-all active:scale-95 shadow-md border ${
@@ -2766,6 +2777,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         onPublish={async (payload) => {
           await onPublishPost?.(payload);
         }}
+      />
+
+      {/* Salón de Juegos de la Comunidad (Ajedrez, Ludo 2-4p + Espectadores + Burbuja de chat) */}
+      <GameRoomModal
+        isOpen={isGameRoomOpen}
+        onClose={() => setIsGameRoomOpen(false)}
+        roomId={selectedCommunity.id}
+        chatChannelId={selectedCommunity.id}
+        roomTitle={selectedCommunity.name}
+        currentUser={currentUser}
+        isCommunity={true}
       />
     </div>
   );

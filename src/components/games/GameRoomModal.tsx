@@ -1,0 +1,203 @@
+import React, { useState } from 'react';
+import { X, Gamepad2, ArrowLeft, Sparkles, Users } from 'lucide-react';
+import type { UserProfile } from '../../types';
+import { supabase } from '../../lib/supabase';
+import { SUPERADMIN_PIN } from '../../services/authService';
+import { useBackHandler } from '../../utils/navigationManager';
+import { ChessBoardGame } from './ChessBoardGame';
+import { LudoBoardGame } from './LudoBoardGame';
+import { FloatingGameChatBubble } from './FloatingGameChatBubble';
+
+export type BurbujaGameType = 'chess' | 'ludo';
+
+interface GameRoomModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  roomId: string; // directChatId (dm_...) o community.id
+  chatChannelId: string; // canal donde corre la burbuja flotante de chat
+  roomTitle: string;
+  currentUser: UserProfile;
+  isCommunity?: boolean;
+  initialGame?: BurbujaGameType | null;
+}
+
+const GAME_CATALOG: {
+  id: BurbujaGameType;
+  name: string;
+  emoji: string;
+  players: string;
+  desc: string;
+  gradient: string;
+}[] = [
+  {
+    id: 'chess',
+    name: 'Ajedrez',
+    emoji: '♟️',
+    players: '2 jugadores + espectadores',
+    desc: 'Reglas completas, jaque, enroque y revancha instantánea.',
+    gradient: 'from-purple-600 via-fuchsia-600 to-pink-600'
+  },
+  {
+    id: 'ludo',
+    name: 'Ludo (Parchís)',
+    emoji: '🎲',
+    players: '2 a 4 jugadores + espectadores',
+    desc: 'Lanza el dado, saca fichas con 6, come rivales y llega a la meta.',
+    gradient: 'from-pink-600 via-amber-500 to-cyan-500'
+  }
+];
+
+export const GameRoomModal: React.FC<GameRoomModalProps> = ({
+  isOpen,
+  onClose,
+  roomId,
+  chatChannelId,
+  roomTitle,
+  currentUser,
+  isCommunity = false,
+  initialGame = null
+}) => {
+  const [activeGame, setActiveGame] = useState<BurbujaGameType | null>(initialGame);
+  const [notifiedRoom, setNotifiedRoom] = useState<Record<string, boolean>>({});
+
+  useBackHandler('game-room-modal', isOpen, () => {
+    if (activeGame) {
+      setActiveGame(null);
+      return;
+    }
+    onClose();
+  }, 55);
+
+  if (!isOpen) return null;
+
+  const handleSelectGame = (gameId: BurbujaGameType) => {
+    setActiveGame(gameId);
+
+    // Enviar aviso discreto al chat para que la otra persona / comunidad sepa que la mesa está abierta
+    const notifyKey = `${roomId}_${gameId}`;
+    if (!notifiedRoom[notifyKey] && chatChannelId) {
+      setNotifiedRoom((prev) => ({ ...prev, [notifyKey]: true }));
+      const gameMeta = GAME_CATALOG.find((g) => g.id === gameId);
+      const isFounder =
+        currentUser.pin === SUPERADMIN_PIN ||
+        currentUser.id === 'superadmin-root' ||
+        (currentUser.name || '').includes('Fundador');
+
+      supabase
+        .from('chat_messages')
+        .insert({
+          id: `game-inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          community_id: chatChannelId,
+          sender_name: isFounder ? 'Burbuja LGBTIQ' : currentUser.name,
+          sender_avatar: isFounder ? '/logo.svg' : (currentUser.avatar || '/logo.svg'),
+          sender_pronouns: isFounder ? 'Oficial' : (currentUser.pronouns || ''),
+          text: `🎮 ${currentUser.name} abrió una mesa de ${gameMeta?.emoji} ${gameMeta?.name}. ¡Toca el botón 🎮 arriba para unirte o ver en vivo!`
+        })
+        .then(() => {});
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[115] flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white animate-in fade-in duration-150">
+      {/* Header */}
+      <div className="px-3.5 py-3 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 pt-[max(env(safe-area-inset-top,0px),0.65rem)]">
+        <div className="flex items-center gap-2 min-w-0">
+          {activeGame ? (
+            <button
+              type="button"
+              onClick={() => setActiveGame(null)}
+              className="p-2 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-white cursor-pointer"
+              title="Cambiar de juego"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          ) : (
+            <div className="w-8 h-8 rounded-2xl bg-gradient-to-tr from-pink-600 via-purple-600 to-cyan-500 flex items-center justify-center text-white keep-white shrink-0">
+              <Gamepad2 className="w-4 h-4" />
+            </div>
+          )}
+          <div className="min-w-0">
+            <h3 className="text-sm font-black truncate text-slate-900 dark:text-white">
+              {activeGame
+                ? `${GAME_CATALOG.find((g) => g.id === activeGame)?.emoji} ${GAME_CATALOG.find((g) => g.id === activeGame)?.name}`
+                : 'Salón de Juegos Burbuja'}
+            </h3>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+              {roomTitle} • {isCommunity ? 'Mesa comunitaria con espectadores' : 'Partida privada 1 a 1'}
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="p-2 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-white cursor-pointer shrink-0"
+          title="Salir del juego"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Cuerpo */}
+      <div className="flex-1 overflow-y-auto pb-20">
+        {!activeGame ? (
+          <div className="max-w-md mx-auto p-4 space-y-4">
+            <div className="p-4 rounded-3xl bg-gradient-to-br from-pink-500/10 via-purple-500/10 to-cyan-500/10 border border-pink-300/40 dark:border-pink-500/30 space-y-1">
+              <p className="text-xs font-black text-pink-600 dark:text-pink-400 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5" />
+                Juega en vivo sin salir del chat
+              </p>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                Elige un juego para abrir la mesa. Usa la burbuja flotante 💬 de abajo para chatear mientras juegas.
+                {isCommunity ? ' Si la mesa se llena, los demás miembros pueden entrar a ver en vivo.' : ''}
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              {GAME_CATALOG.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => handleSelectGame(g.id)}
+                  className="w-full text-left p-4 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-pink-400 shadow-sm hover:shadow-md transition-all active:scale-[0.98] flex items-center gap-3.5 cursor-pointer"
+                >
+                  <div
+                    className={`keep-white w-14 h-14 rounded-2xl bg-gradient-to-br ${g.gradient} flex items-center justify-center text-3xl shadow-lg shrink-0`}
+                  >
+                    {g.emoji}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-sm font-black text-slate-900 dark:text-white">{g.name}</h4>
+                      <span className="keep-white px-2.5 py-0.5 rounded-full bg-pink-600 text-white text-[10px] font-black">
+                        Abrir
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                      {g.desc}
+                    </p>
+                    <p className="text-[10px] font-bold text-purple-600 dark:text-purple-400 mt-1 flex items-center gap-1">
+                      <Users className="w-3 h-3" />
+                      {g.players}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : activeGame === 'chess' ? (
+          <ChessBoardGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
+        ) : (
+          <LudoBoardGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
+        )}
+      </div>
+
+      {/* Burbuja flotante de chat estilo Messenger (abierta/cerrable sin salir del juego) */}
+      <FloatingGameChatBubble
+        chatChannelId={chatChannelId}
+        chatTitle={roomTitle}
+        currentUser={currentUser}
+      />
+    </div>
+  );
+};

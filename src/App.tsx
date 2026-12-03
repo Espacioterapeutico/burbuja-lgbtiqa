@@ -206,6 +206,7 @@ export function App() {
   const [selectedStoryContact, setSelectedStoryContact] = useState<Contact | null>(null);
   const [reportTargetContact, setReportTargetContact] = useState<Contact | null>(null);
   const [isSuperadminOpen, setIsSuperadminOpen] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
   const [isAuthOpen, setIsAuthOpen] = useState<boolean>(() => !authService.getSavedUser());
   const [isCreateCommunityOpen, setIsCreateCommunityOpen] = useState(false);
   const [isCommunityRolesOpen, setIsCommunityRolesOpen] = useState(false);
@@ -758,7 +759,7 @@ export function App() {
     return () => {
       supabase.removeChannel(commChannel);
     };
-  }, [isLoggedIn, isSuperadminOpen, currentUser.id]);
+  }, [isLoggedIn, isSuperadminOpen, currentUser.id, refreshTick]);
 
   // Sincronizar solicitudes de conexión y contactos para el usuario activo
   useEffect(() => {
@@ -1461,6 +1462,11 @@ export function App() {
   // WLM Nudge / Zump State
   const [isZumping, setIsZumping] = useState(false);
 
+  // Pull-to-Refresh suave sin recargar ni borrar la pantalla
+  const [pullDistance, setPullDistance] = useState(0);
+  const [isPullRefreshing, setIsPullRefreshing] = useState(false);
+  const pullStartYRef = useRef<number | null>(null);
+
   // Centro de notificaciones / actualizaciones (campanita en burbuja)
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [activityNotifications, setActivityNotifications] = useState<ActivityNotification[]>([]);
@@ -1513,6 +1519,52 @@ export function App() {
   };
 
   const isDetoxActive = currentUser?.status === 'desconectado';
+
+  const canPullRefresh =
+    isLoggedIn &&
+    !isDetoxActive &&
+    !isPullRefreshing &&
+    !activeDirectChatContact &&
+    !isNotificationsOpen &&
+    !isSuperadminOpen &&
+    (!selectedCommunity || selectedCommunity.id === 'none' || activeTab !== 'comunidades');
+
+  const handlePullTouchStart = (e: React.TouchEvent) => {
+    if (!canPullRefresh || window.scrollY > 2) return;
+    pullStartYRef.current = e.touches[0].clientY;
+  };
+
+  const handlePullTouchMove = (e: React.TouchEvent) => {
+    if (pullStartYRef.current === null || !canPullRefresh) return;
+    if (window.scrollY > 2) {
+      pullStartYRef.current = null;
+      setPullDistance(0);
+      return;
+    }
+    const deltaY = e.touches[0].clientY - pullStartYRef.current;
+    if (deltaY > 8) {
+      setPullDistance(Math.min(84, Math.round(deltaY * 0.45)));
+    } else {
+      setPullDistance(0);
+    }
+  };
+
+  const handlePullTouchEnd = () => {
+    if (pullStartYRef.current === null) return;
+    pullStartYRef.current = null;
+    if (pullDistance >= 54) {
+      setIsPullRefreshing(true);
+      setPullDistance(54);
+      setRefreshTick((t) => t + 1);
+      window.dispatchEvent(new Event('focus'));
+      window.setTimeout(() => {
+        setIsPullRefreshing(false);
+        setPullDistance(0);
+      }, 900);
+    } else {
+      setPullDistance(0);
+    }
+  };
 
   const triggerMsnToast = (toast: MSNToast) => {
     // Registrar automáticamente actualizaciones relevantes en la campanita
@@ -3259,9 +3311,36 @@ export function App() {
   }
 
   return (
-    <div className={`min-h-screen transition-all duration-300 ${
-      theme === 'light' ? 'light-mode bg-slate-50 text-slate-900' : 'bg-slate-950 text-slate-100'
-    } flex flex-col justify-between`}>
+    <div
+      onTouchStart={handlePullTouchStart}
+      onTouchMove={handlePullTouchMove}
+      onTouchEnd={handlePullTouchEnd}
+      className={`min-h-screen transition-all duration-300 ${
+        theme === 'light' ? 'light-mode bg-slate-50 text-slate-900' : 'bg-slate-950 text-slate-100'
+      } flex flex-col justify-between`}
+    >
+      {/* Indicador flotante de Pull-to-Refresh (actualiza datos en vivo sin borrar la pantalla) */}
+      {(pullDistance > 12 || isPullRefreshing) && (
+        <div
+          className="fixed left-1/2 -translate-x-1/2 z-[60] pointer-events-none transition-all duration-150"
+          style={{ top: `calc(max(env(safe-area-inset-top, 0px), 0.75rem) + ${Math.min(pullDistance, 56)}px)` }}
+        >
+          <div className="px-3.5 py-1.5 rounded-full bg-white/95 dark:bg-slate-900/95 border border-pink-300/70 dark:border-pink-500/40 shadow-lg backdrop-blur-md flex items-center gap-2">
+            <span
+              className={`w-3.5 h-3.5 rounded-full border-2 border-pink-500 border-t-transparent ${
+                isPullRefreshing ? 'animate-spin' : ''
+              }`}
+            />
+            <span className="text-[11px] font-black text-slate-800 dark:text-white">
+              {isPullRefreshing
+                ? 'Actualizando burbuja...'
+                : pullDistance >= 54
+                ? 'Suelta para actualizar 🫧'
+                : 'Desliza para actualizar'}
+            </span>
+          </div>
+        </div>
+      )}
       {/* Banner de Servidor Local / Modo de Pruebas Ficticio */}
       {isLocalServer && (
         <div className="bg-amber-500/15 border-b border-amber-500/30 px-3 py-1.5 text-[11px] font-bold text-amber-500 dark:text-amber-400 flex items-center justify-between z-50">

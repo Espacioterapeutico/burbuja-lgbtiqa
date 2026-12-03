@@ -3,6 +3,10 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
+  html,
+  body {
+    overscroll-behavior-y: contain;
+  }
   body {
     @apply antialiased selection:bg-pink-500 selection:text-white font-sans transition-colors duration-300;
     overflow-x: hidden;

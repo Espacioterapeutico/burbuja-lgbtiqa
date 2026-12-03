@@ -558,7 +558,13 @@ export function App() {
           const isCreator = c.creator_id === currentUser.id;
           const hasJoinedLocally = savedJoinedIds.includes(c.id);
           const dbMembersForComm = (allMembersData || [])
-            .filter((m: any) => m.community_id === c.id)
+            .filter((m: any) => {
+              if (m.community_id !== c.id) return false;
+              const isSilentSuperadmin =
+                (m.user_id === 'superadmin-root' || String(m.user_pin || '').toUpperCase().trim() === SUPERADMIN_PIN) &&
+                c.creator_id !== 'superadmin-root';
+              return !isSilentSuperadmin;
+            })
             .map((m: any) => ({
               userId: m.user_id,
               userName: m.user_name,
@@ -616,17 +622,8 @@ export function App() {
             }]).then(() => {});
           }
 
-          if (isSuperadminUser && !dbMembersForComm.some((m: any) => m.userId === currentUser.id)) {
-            dbMembersForComm.push({
-              userId: currentUser.id,
-              userName: currentUser.name,
-              userAvatar: currentUser.avatar,
-              userPin: currentUser.pin,
-              role: 'admin',
-              joinedAt: 'Supervisor Global'
-            });
-          }
-
+          // Superadmin / Fundador es un supervisor silencioso: tiene acceso y puede escribir en todas,
+          // pero NO se suma a la lista ni al contador de miembros (salvo si él mismo la creó).
           const isMemberInDb = dbMembersForComm.some(
             (m: any) =>
               m.userId === currentUser.id ||

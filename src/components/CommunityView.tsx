@@ -42,6 +42,7 @@ import confetti from 'canvas-confetti';
 import type { Community, CommunityPost, ChatMessage, UserProfile, CommunityRole, Contact, PostType } from '../types';
 import { playZumpSound, playVoiceNoteAudio, stopVoiceNoteAudio } from '../utils/sound';
 import { pushNotificationService } from '../services/pushNotificationService';
+import { authService } from '../services/authService';
 import { parseAudioFragment } from '../utils/audioFragment';
 import { supabase } from '../lib/supabase';
 import { build7525Feed } from '../utils/feedAlgorithm';
@@ -490,7 +491,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
   // Rol del usuario en la comunidad
   const myMemberRecord = selectedCommunity.members?.find(m => m.userId === currentUser.id);
-  const myRole: CommunityRole = myMemberRecord?.role || (selectedCommunity.creatorId === currentUser.id ? 'admin' : 'participante');
+  const myRole: CommunityRole =
+    myMemberRecord?.role ||
+    (selectedCommunity.creatorId === currentUser.id || authService.isSuperadmin(currentUser) ? 'admin' : 'participante');
   const isUserMuted = !!myMemberRecord?.isMutedUntil;
 
   const toggleLike = (postId: string) => {

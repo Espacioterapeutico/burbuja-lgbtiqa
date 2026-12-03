@@ -43,6 +43,7 @@ import type { Community, CommunityPost, ChatMessage, UserProfile, CommunityRole,
 import { playZumpSound, playVoiceNoteAudio, stopVoiceNoteAudio } from '../utils/sound';
 import { pushNotificationService } from '../services/pushNotificationService';
 import { parseAudioFragment } from '../utils/audioFragment';
+import { supabase } from '../lib/supabase';
 import { build7525Feed } from '../utils/feedAlgorithm';
 import { useBackHandler } from '../utils/navigationManager';
 import { MediaStudioModal, type MediaStudioPayload } from './MediaStudioModal';
@@ -162,6 +163,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const [newCommentText, setNewCommentText] = useState('');
   const [isMuted, setIsMuted] = useState(true);
   const [likedPosts, setLikedPosts] = useState<Record<string, boolean>>({});
+  const [postLikeCounts, setPostLikeCounts] = useState<Record<string, number>>({});
   const [inputMessage, setInputMessage] = useState('');
   const [activePostIndex, setActivePostIndex] = useState(0);
 
@@ -406,6 +408,77 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   });
 
   const currentPosts = posts.filter(p => p.communityId === selectedCommunity.id);
+  const currentPostIdsKey = currentPosts.map(p => p.id).join(',');
+
+  // Cargar likes y comentarios reales persistidos en Supabase para los posts de esta comunidad
+  useEffect(() => {
+    if (!currentPostIdsKey) return;
+    let cancelled = false;
+    const postIds = currentPostIdsKey.split(',').filter(Boolean);
+    const likeChannels = postIds.map(id => `post_like_${id}`);
+    const commentChannels = postIds.map(id => `post_comment_${id}`);
+    const myPin = (currentUser.pin || currentUser.id || '').toUpperCase().trim();
+
+    supabase
+      .from('chat_messages')
+      .select('id, community_id, sender_name, sender_avatar, sender_pronouns, text, created_at')
+      .in('community_id', [...likeChannels, ...commentChannels])
+      .order('created_at', { ascending: true })
+      .then(({ data, error }) => {
+        if (cancelled || error || !data) return;
+
+        const likersByPost: Record<string, Set<string>> = {};
+        const loadedComments: Record<string, PostComment[]> = {};
+
+        data.forEach((row: any) => {
+          const cid = String(row.community_id || '');
+          if (cid.startsWith('post_like_')) {
+            const pid = cid.slice('post_like_'.length);
+            const likerKey = String(row.sender_pronouns || row.sender_name || row.id).toUpperCase().trim();
+            if (!likersByPost[pid]) likersByPost[pid] = new Set();
+            likersByPost[pid].add(likerKey);
+          } else if (cid.startsWith('post_comment_')) {
+            const pid = cid.slice('post_comment_'.length);
+            if (!loadedComments[pid]) loadedComments[pid] = [];
+            const timeLabel = row.created_at
+              ? new Date(row.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+              : 'Reciente';
+            loadedComments[pid].push({
+              id: row.id,
+              authorName: row.sender_name || 'Miembro',
+              authorAvatar: row.sender_avatar || '/logo.svg',
+              authorPin: row.sender_pronouns || '',
+              text: row.text || '',
+              timestamp: timeLabel
+            });
+          }
+        });
+
+        const nextCounts: Record<string, number> = {};
+        const nextLiked: Record<string, boolean> = {};
+        postIds.forEach(pid => {
+          const set = likersByPost[pid];
+          nextCounts[pid] = set ? set.size : 0;
+          nextLiked[pid] = !!(set && myPin && set.has(myPin));
+        });
+
+        setPostLikeCounts(prev => ({ ...prev, ...nextCounts }));
+        setLikedPosts(prev => ({ ...prev, ...nextLiked }));
+        setPostComments(prev => {
+          const merged = { ...prev };
+          postIds.forEach(pid => {
+            if (loadedComments[pid]) {
+              merged[pid] = loadedComments[pid];
+            }
+          });
+          return merged;
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentPostIdsKey, currentUser.pin, currentUser.id]);
 
   // Algoritmo 75% Engagement y 25% Descubrimiento Fresco
   const algorithmicPosts = useMemo(() => {
@@ -421,35 +494,66 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const isUserMuted = !!myMemberRecord?.isMutedUntil;
 
   const toggleLike = (postId: string) => {
-    setLikedPosts(prev => {
-      const isLiked = !prev[postId];
-      if (isLiked) {
-        confetti({
-          particleCount: 25,
-          spread: 60,
-          origin: { y: 0.7 },
-          colors: ['#ec4899', '#f43f5e', '#a855f7']
+    const myPin = (currentUser.pin || currentUser.id || '').toUpperCase().trim();
+    const currentlyLiked = !!likedPosts[postId];
+    const nextLiked = !currentlyLiked;
+
+    setLikedPosts(prev => ({ ...prev, [postId]: nextLiked }));
+    setPostLikeCounts(prev => ({
+      ...prev,
+      [postId]: Math.max(0, (prev[postId] || 0) + (nextLiked ? 1 : -1))
+    }));
+
+    if (nextLiked) {
+      confetti({
+        particleCount: 25,
+        spread: 60,
+        origin: { y: 0.7 },
+        colors: ['#ec4899', '#f43f5e', '#a855f7']
+      });
+
+      // Persistir like en Supabase
+      supabase
+        .from('chat_messages')
+        .insert({
+          community_id: `post_like_${postId}`,
+          sender_name: currentUser.name,
+          sender_avatar: currentUser.avatar || '/logo.svg',
+          sender_pronouns: myPin,
+          text: '❤️'
+        })
+        .then(({ error }) => {
+          if (error) console.warn('Error guardando like de post:', error.message);
         });
-        const targetPost = algorithmicPosts.find(p => p.id === postId);
-        if (
-          targetPost?.creatorPin &&
-          targetPost.creatorPin.toUpperCase().trim() !== currentUser.pin.toUpperCase().trim()
-        ) {
-          pushNotificationService.sendBackgroundPush({
-            targetPins: [targetPost.creatorPin],
-            excludePin: currentUser.pin,
-            title: 'Burbuja LGBTIQA+',
-            body: `${currentUser.name} le ha dado like a tu post ❤️`,
-            type: 'community_message',
-            icon: '/bubble-icon-192.png',
-            tag: `like-${postId}`,
-            communityId: selectedCommunity.id,
-            senderPin: currentUser.pin
-          });
-        }
+
+      const targetPost = algorithmicPosts.find(p => p.id === postId);
+      if (
+        targetPost?.creatorPin &&
+        targetPost.creatorPin.toUpperCase().trim() !== myPin
+      ) {
+        pushNotificationService.sendBackgroundPush({
+          targetPins: [targetPost.creatorPin],
+          excludePin: currentUser.pin,
+          title: 'Burbuja LGBTIQA+',
+          body: `${currentUser.name} le ha dado like a tu post ❤️`,
+          type: 'community_message',
+          icon: '/bubble-icon-192.png',
+          tag: `like-${postId}`,
+          communityId: selectedCommunity.id,
+          senderPin: currentUser.pin
+        });
       }
-      return { ...prev, [postId]: isLiked };
-    });
+    } else {
+      // Quitar like en Supabase
+      supabase
+        .from('chat_messages')
+        .delete()
+        .eq('community_id', `post_like_${postId}`)
+        .eq('sender_pronouns', myPin)
+        .then(({ error }) => {
+          if (error) console.warn('Error quitando like de post:', error.message);
+        });
+    }
   };
 
   const toggleSavePost = (postId: string) => {
@@ -729,6 +833,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       ...prev,
       [activeCommentsPostId]: [...(prev[activeCommentsPostId] || []), newComment]
     }));
+
+    // Persistir comentario en Supabase
+    const myPin = (currentUser.pin || currentUser.id || '').toUpperCase().trim();
+    supabase
+      .from('chat_messages')
+      .insert({
+        community_id: `post_comment_${activeCommentsPostId}`,
+        sender_name: currentUser.name,
+        sender_avatar: currentUser.avatar || '/logo.svg',
+        sender_pronouns: myPin,
+        text: sanitized
+      })
+      .then(({ error }) => {
+        if (error) console.warn('Error guardando comentario de post:', error.message);
+      });
 
     const commentedPost = algorithmicPosts.find(p => p.id === activeCommentsPostId);
     if (
@@ -1183,7 +1302,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       <Heart className={`w-5 h-5 ${isLiked ? 'fill-white text-white' : 'text-white'}`} />
                     </div>
                     <span className="text-[11px] font-bold drop-shadow">
-                      {post.likes + (isLiked ? 1 : 0)}
+                      {post.likes + (postLikeCounts[post.id] || 0)}
                     </span>
                   </button>
 
@@ -2041,7 +2160,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             <div className="flex items-center justify-around py-2.5 px-3 rounded-2xl bg-slate-800/60 border border-slate-700 text-center">
               <div>
                 <span className="text-sm font-black text-white block">
-                  {selectedPostMetrics.likes + (likedPosts[selectedPostMetrics.id] ? 1 : 0)}
+                  {selectedPostMetrics.likes + (postLikeCounts[selectedPostMetrics.id] || 0)}
                 </span>
                 <span className="text-[10px] text-slate-400">Me gusta</span>
               </div>

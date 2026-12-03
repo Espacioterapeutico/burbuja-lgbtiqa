@@ -15,7 +15,9 @@ import {
   Trash2
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import type { Contact } from '../types';
+import type { Contact, UserProfile } from '../types';
+import { supabase } from '../lib/supabase';
+import { SUPERADMIN_PIN } from '../services/authService';
 import { VOICE_EFFECT_OPTIONS } from '../utils/voiceEffects';
 import { useBackHandler } from '../utils/navigationManager';
 import { parseAudioFragment } from '../utils/audioFragment';
@@ -34,6 +36,7 @@ function formatStoryRelativeAge(createdAt?: string, fallback?: string): string {
 
 interface StoryViewerModalProps {
   contact: Contact | null;
+  currentUser?: UserProfile;
   isOpen: boolean;
   onClose: () => void;
   onJoinCommunityFromStory?: (communityId: string) => void;
@@ -41,8 +44,11 @@ interface StoryViewerModalProps {
   onDeleteStory?: (storyId: string) => void;
 }
 
+const DEFAULT_STORY_EMOJIS = ['🌈', '💖', '✨', '🔥', '🫂'];
+
 export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
   contact,
+  currentUser,
   isOpen,
   onClose,
   onJoinCommunityFromStory,
@@ -176,6 +182,38 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
     }
   }, [isMuted]);
 
+  // Cargar reacciones reales persistidas en Supabase para la historia actual
+  useEffect(() => {
+    if (!isOpen || !currentStory?.id) return;
+    let cancelled = false;
+
+    const resetCounts = DEFAULT_STORY_EMOJIS.map((emoji) => ({ emoji, count: 0 }));
+    setReactions(resetCounts);
+
+    supabase
+      .from('chat_messages')
+      .select('text')
+      .eq('community_id', `story_react_${currentStory.id}`)
+      .then(({ data, error }) => {
+        if (cancelled || error || !data) return;
+        const counts: Record<string, number> = {};
+        data.forEach((row: any) => {
+          const em = String(row.text || '').trim();
+          if (em) counts[em] = (counts[em] || 0) + 1;
+        });
+        setReactions(
+          DEFAULT_STORY_EMOJIS.map((emoji) => ({
+            emoji,
+            count: counts[emoji] || 0
+          }))
+        );
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, currentStory?.id]);
+
   if (!isOpen || !contact || !currentStory) return null;
 
   const storyType = currentStory.type || (currentStory.videoUrl ? 'video' : currentStory.audioUrl ? 'audio' : currentStory.mediaUrl ? 'image' : 'text');
@@ -193,6 +231,64 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
       origin: { y: 0.8 },
       colors: ['#ec4899', '#a855f7', '#06b6d4', '#eab308']
     });
+
+    // 1. Persistir reacción de historia en Supabase
+    const reactorName = currentUser?.name || 'Alguien';
+    const reactorAvatar = currentUser?.avatar || '/logo.svg';
+    const myRawPin = (currentUser?.pin || currentUser?.id || '').toUpperCase().trim();
+    const isMeFounder =
+      myRawPin === SUPERADMIN_PIN ||
+      currentUser?.id === 'superadmin-root' ||
+      (currentUser?.name || '').includes('Fundador');
+    const myPin = isMeFounder ? SUPERADMIN_PIN : myRawPin;
+
+    supabase
+      .from('chat_messages')
+      .insert({
+        community_id: `story_react_${currentStory.id}`,
+        sender_name: reactorName,
+        sender_avatar: reactorAvatar,
+        sender_pronouns: myPin,
+        text: emoji
+      })
+      .then(({ error }) => {
+        if (error) console.warn('Error guardando reacción de historia:', error.message);
+      });
+
+    // 2. Enviar la reacción al chat privado con esa persona (estilo WhatsApp)
+    const isOfficialContact =
+      contact.id === 'superadmin-root' ||
+      contact.id === 'burbuja-oficial' ||
+      contact.pin === SUPERADMIN_PIN ||
+      contact.name === 'Burbuja LGBTIQ';
+    const theirPin = (isOfficialContact ? SUPERADMIN_PIN : (contact.pin || contact.id || '')).toUpperCase().trim();
+
+    if (myPin && theirPin && myPin !== theirPin) {
+      const directChatId = `dm_${[myPin, theirPin].sort().join('_')}`;
+      const storySnippet = currentStory.caption?.trim()
+        ? currentStory.caption.trim().slice(0, 60)
+        : storyType === 'video'
+        ? '🎬 Video de historia'
+        : storyType === 'audio'
+        ? '🎙️ Audio de historia'
+        : storyType === 'text'
+        ? '✨ Historia de texto'
+        : '📷 Foto de historia';
+      const dmText = `[REPLY:${encodeURIComponent(`Historia de ${contact.name}`)}|${encodeURIComponent(storySnippet)}] Reaccionó a tu historia con ${emoji}`;
+
+      supabase
+        .from('chat_messages')
+        .insert({
+          community_id: directChatId,
+          sender_name: isMeFounder ? 'Burbuja LGBTIQ' : reactorName,
+          sender_avatar: isMeFounder ? '/logo.svg' : reactorAvatar,
+          sender_pronouns: isMeFounder ? 'Oficial' : (currentUser?.pronouns || ''),
+          text: dmText
+        })
+        .then(({ error }) => {
+          if (error) console.warn('Error enviando reacción de historia al chat:', error.message);
+        });
+    }
 
     setTimeout(() => setReactedEmoji(null), 1500);
   };

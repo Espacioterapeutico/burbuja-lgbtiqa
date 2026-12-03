@@ -209,6 +209,7 @@ export const GlobalModals: React.FC<GlobalModalsProps> = ({
       {/* 24h Story Viewer */}
       <StoryViewerModal
         contact={selectedStoryContact}
+        currentUser={currentUser}
         isOpen={!!selectedStoryContact}
         onClose={onCloseStoryViewer}
         onJoinCommunityFromStory={onJoinCommunityFromStory}

@@ -215,19 +215,32 @@ async function normalizeIncomingBody(rawBody) {
         }
       }
 
+      // Ignorar canales internos de metadatos (posts, historias, likes, comentarios, reacciones)
+      if (
+        communityId.startsWith('post_') ||
+        communityId.startsWith('story_')
+      ) {
+        return { targetPins: [] };
+      }
+
       if (communityId.startsWith('dm_')) {
         const pins = communityId
           .slice(3)
           .split('_')
           .map((p) => p.toUpperCase().trim())
           .filter(Boolean);
+        const rawText = String(rec.text || '');
+        const storyReactMatch = rawText.match(/Reaccionó a tu historia con\s+(.+)$/);
+        const dmBody = isZump
+          ? `${senderName || 'Alguien'} te ha enviado un zumbido ⚡`
+          : storyReactMatch
+          ? `${senderName || 'Alguien'} reaccionó a tu historia con ${storyReactMatch[1].trim()}`
+          : `${senderName || 'Alguien'} te envió un mensaje.`;
         return {
           targetPins: pins,
           excludePin: senderPin,
           title: 'Burbuja LGBTIQA+',
-          body: isZump
-            ? `${senderName || 'Alguien'} te ha enviado un zumbido ⚡`
-            : `${senderName || 'Alguien'} te envió un mensaje.`,
+          body: dmBody,
           type: isZump ? 'zump' : 'direct_message',
           icon: '/bubble-icon-192.png',
           tag: `dm-${communityId}`,

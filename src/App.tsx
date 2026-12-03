@@ -968,7 +968,7 @@ export function App() {
             if (stored) lastReadMap = JSON.parse(stored);
           } catch {}
 
-          const statsByPin: Record<string, { unreadCount: number; lastMessage: string; lastMessageTime: string }> = {};
+          const statsByPin: Record<string, { unreadCount: number; lastMessage: string; lastMessageTime: string; lastInteractionAt: number }> = {};
           const otherPins = new Set<string>();
           const pendingZumps: { senderName: string; senderAvatar: string; createdAt: string }[] = [];
 
@@ -1012,7 +1012,8 @@ export function App() {
               statsByPin[otherKey] = {
                 unreadCount: 0,
                 lastMessage: previewText,
-                lastMessageTime: m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
+                lastMessageTime: m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+                lastInteractionAt: m.created_at ? new Date(m.created_at).getTime() : 0
               };
             }
 
@@ -1152,25 +1153,32 @@ export function App() {
                 });
               }
 
-              // Calcular unreadCount y lastMessage para cada contacto
-              updated = updated.map(c => {
-                const cleanPin = (c.pin || '').toUpperCase().trim();
-                const unhyphenPin = cleanPin.replace(/[^A-Z0-9]/g, '');
-                const cleanId = (c.id || '').toUpperCase().trim();
-                const stats = statsByPin[cleanPin] || statsByPin[unhyphenPin] || statsByPin[cleanId];
-                if (stats) {
+              // Calcular unreadCount, lastMessage y ordenar por interacción más reciente arriba
+              updated = updated
+                .map(c => {
+                  const cleanPin = (c.pin || '').toUpperCase().trim();
+                  const unhyphenPin = cleanPin.replace(/[^A-Z0-9]/g, '');
+                  const cleanId = (c.id || '').toUpperCase().trim();
+                  const stats = statsByPin[cleanPin] || statsByPin[unhyphenPin] || statsByPin[cleanId];
+                  if (stats) {
+                    return {
+                      ...c,
+                      unreadCount: stats.unreadCount,
+                      lastMessage: stats.lastMessage,
+                      lastMessageTime: stats.lastMessageTime,
+                      lastInteractionAt: Math.max(c.lastInteractionAt || 0, stats.lastInteractionAt || 0)
+                    };
+                  }
                   return {
                     ...c,
-                    unreadCount: stats.unreadCount,
-                    lastMessage: stats.lastMessage,
-                    lastMessageTime: stats.lastMessageTime
+                    unreadCount: 0
                   };
-                }
-                return {
-                  ...c,
-                  unreadCount: 0
-                };
-              });
+                })
+                .sort((a, b) => {
+                  const diff = (b.lastInteractionAt || 0) - (a.lastInteractionAt || 0);
+                  if (diff !== 0) return diff;
+                  return (a.name || '').localeCompare(b.name || '');
+                });
 
               if (currentUser?.pin) {
                 try {
@@ -1365,6 +1373,41 @@ export function App() {
                     localStorage.setItem(dmKey, JSON.stringify(existingList.slice(-60)));
                   }
                 } catch {}
+
+                // Subir de inmediato a este contacto al principio de la lista al enviar o recibir mensaje
+                const msgTs = m.created_at ? new Date(m.created_at).getTime() : Date.now();
+                const dmParts = (m.community_id || '').replace(/^dm_/i, '').split('_');
+                const peerPinKey = dmParts
+                  .map((p: string) => p.toUpperCase().trim())
+                  .find((p: string) => p && p !== cleanMyPin && p !== unhyphenMyPin);
+                if (peerPinKey) {
+                  const dmPreview = (decryptedText || '')
+                    .replace(/^\[REPLY:[^\]]+\]\s*/, '')
+                    .replace(/^\[VIEW_ONCE\]\s*/, '');
+                  const timeLabel = m.created_at
+                    ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                    : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                  setContacts(prev =>
+                    prev
+                      .map(c => {
+                        const cPin = (c.pin || '').toUpperCase().trim();
+                        if (cPin === peerPinKey || cPin.replace(/[^A-Z0-9]/g, '') === peerPinKey) {
+                          return {
+                            ...c,
+                            lastMessage: dmPreview || c.lastMessage,
+                            lastMessageTime: timeLabel,
+                            lastInteractionAt: Math.max(c.lastInteractionAt || 0, msgTs)
+                          };
+                        }
+                        return c;
+                      })
+                      .sort((a, b) => {
+                        const diff = (b.lastInteractionAt || 0) - (a.lastInteractionAt || 0);
+                        if (diff !== 0) return diff;
+                        return (a.name || '').localeCompare(b.name || '');
+                      })
+                  );
+                }
 
                 const isSentByMe = m.sender_name === currentUser.name || (authService.isSuperadmin(currentUser) && m.sender_name === 'Burbuja LGBTIQ');
                 if (!isSentByMe) {

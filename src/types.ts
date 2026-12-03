@@ -65,6 +65,7 @@ export interface Contact {
   unreadCount?: number; // Contador de mensajes no leídos (n)
   lastMessage?: string; // Último mensaje enviado o recibido
   lastMessageTime?: string; // Hora del último mensaje
+  lastInteractionAt?: number; // Timestamp (ms) de la interacción más reciente para ordenar arriba
   stories: StoryItem[];
 }
 

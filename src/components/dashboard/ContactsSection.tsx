@@ -104,7 +104,13 @@ export const ContactsSection: React.FC<ContactsSectionProps> = ({
     onOpenDirectChat?.(contact);
   };
 
-  const activeContacts = contacts.filter(c => !c.isBlockedByMe && !c.hasBlockedMe);
+  const activeContacts = [...contacts]
+    .filter(c => !c.isBlockedByMe && !c.hasBlockedMe)
+    .sort((a, b) => {
+      const diff = (b.lastInteractionAt || 0) - (a.lastInteractionAt || 0);
+      if (diff !== 0) return diff;
+      return (a.name || '').localeCompare(b.name || '');
+    });
   const blockedContacts = contacts.filter(c => c.isBlockedByMe || c.hasBlockedMe);
 
   const handleConfirmBlock = (e: React.FormEvent) => {

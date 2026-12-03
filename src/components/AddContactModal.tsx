@@ -41,7 +41,7 @@ function extractPinFromQrValue(rawValue: string): string | null {
   } catch {
     // No es URL, intentar patrón de PIN directo
   }
-  const match = trimmed.toUpperCase().match(/\bB[A-Z]-?[A-Z0-9]{4,6}\b/);
+  const match = trimmed.toUpperCase().match(/\bB(?:AL|[A-Z])-?[A-Z0-9]{4,6}\b/);
   return match ? match[0] : null;
 }
 

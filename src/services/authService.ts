@@ -6,7 +6,7 @@ export const SUPERADMIN_PIN = 'BL-94X7A';
 export const SUPERADMIN_DEFAULT_PASS = 'Admin2026*';
 export const DEFAULT_AVATAR_SILHOUETTE = '/default-avatar.svg';
 
-export type CollectiveCode = 'L' | 'G' | 'B' | 'T' | 'I' | 'Q' | 'A' | 'X';
+export type CollectiveCode = 'L' | 'G' | 'B' | 'T' | 'I' | 'Q' | 'A' | 'X' | 'AL';
 
 export const COLLECTIVE_OPTIONS: {
   code: CollectiveCode;
@@ -21,7 +21,8 @@ export const COLLECTIVE_OPTIONS: {
   { code: 'I', prefix: 'BI', label: 'I — Intersexual', badge: 'Intersexual' },
   { code: 'Q', prefix: 'BQ', label: 'Q — Queer', badge: 'Queer' },
   { code: 'A', prefix: 'BA', label: 'A — Asexual / Arrománticx', badge: 'Asexual' },
-  { code: 'X', prefix: 'BX', label: '+ — No Binarie / Más (+)', badge: 'No Binarie / +' }
+  { code: 'X', prefix: 'BX', label: '+ — No Binarie / Más (+)', badge: 'No Binarie / +' },
+  { code: 'AL', prefix: 'BAL', label: 'AL — Aliado / Aliada / Aliadx 🤝', badge: 'Aliadx' }
 ];
 
 export const SUPERADMIN_PROFILE: UserProfile = {
@@ -43,10 +44,13 @@ export const SUPERADMIN_PROFILE: UserProfile = {
   city: 'Barquisimeto'
 };
 
-// Normaliza cualquier entrada de PIN (ej: "BG8291K", "bl94x7a" -> "BG-8291K", "BL-94X7A")
+// Normaliza cualquier entrada de PIN (ej: "BG8291K", "BAL94X7A", "bl94x7a" -> "BG-8291K", "BAL-94X7A", "BL-94X7A")
 export function normalizePin(raw: string): string {
   const alnum = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (!alnum) return '';
+  if (/^BAL[A-Z0-9]{4,6}$/.test(alnum)) {
+    return `${alnum.slice(0, 3)}-${alnum.slice(3)}`;
+  }
   if (/^B[LGBTIQAXS][A-Z0-9]{4,6}$/.test(alnum)) {
     return `${alnum.slice(0, 2)}-${alnum.slice(2)}`;
   }

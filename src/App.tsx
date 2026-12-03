@@ -1568,17 +1568,22 @@ export function App() {
     const handleAppWakeSync = () => {
       if (document.visibilityState === 'visible') {
         loadActiveDMs();
+        loadRequests();
       }
     };
-    const handleWindowFocusSync = () => loadActiveDMs();
+    const handleWindowFocusSync = () => {
+      loadActiveDMs();
+      loadRequests();
+    };
     document.addEventListener('visibilitychange', handleAppWakeSync);
     window.addEventListener('focus', handleWindowFocusSync);
     window.addEventListener('online', handleWindowFocusSync);
 
-    // Sincronización periódica rápida (cada 4s) para que el contador "1" de mensajes sin leer aparezca al instante
+    // Sincronización periódica rápida (cada 4s) para mensajes sin leer Y solicitudes/invitaciones entrantes
     const dmPollId = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         loadActiveDMs();
+        loadRequests();
       }
     }, 4000);
 

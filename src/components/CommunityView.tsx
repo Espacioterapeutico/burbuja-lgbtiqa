@@ -46,7 +46,9 @@ import { pushNotificationService } from '../services/pushNotificationService';
 import { authService } from '../services/authService';
 import { parseAudioFragment } from '../utils/audioFragment';
 import { supabase } from '../lib/supabase';
-import { GameRoomModal } from './games/GameRoomModal';
+import { GameRoomModal, type BurbujaGameType } from './games/GameRoomModal';
+import { GameInviteBubbleCard } from './games/GameInviteBubbleCard';
+import { parseGameInvite, encodeGameInvite, type GameInviteStatus } from '../utils/gameInvite';
 import { build7525Feed } from '../utils/feedAlgorithm';
 import { useBackHandler } from '../utils/navigationManager';
 import { MediaStudioModal, type MediaStudioPayload } from './MediaStudioModal';
@@ -198,6 +200,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 }) => {
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isGameRoomOpen, setIsGameRoomOpen] = useState(false);
+  const [selectedGameType, setSelectedGameType] = useState<BurbujaGameType | null>(null);
+  const [gameInviteOverrides, setGameInviteOverrides] = useState<Record<string, GameInviteStatus>>({});
   const [isMediaMenuOpen, setIsMediaMenuOpen] = useState(false);
   const [isStudioOpen, setIsStudioOpen] = useState(false);
   const [studioInitialMode, setStudioInitialMode] = useState<PostType>('image');
@@ -1943,6 +1947,43 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   }
 
                   const isMe = msg.senderName === currentUser.name;
+                  const parsedGameInvite = parseGameInvite(msg.text);
+                  if (parsedGameInvite) {
+                    const effectiveInvite = {
+                      ...parsedGameInvite,
+                      status: gameInviteOverrides[msg.id] || parsedGameInvite.status
+                    };
+                    return (
+                      <div
+                        key={msg.id}
+                        className={`flex items-start gap-2.5 ${isMe ? 'flex-row-reverse' : ''}`}
+                      >
+                        <img
+                          src={msg.senderAvatar}
+                          alt={msg.senderName}
+                          className="w-8 h-8 rounded-full object-cover shrink-0 border border-slate-700"
+                        />
+                        <GameInviteBubbleCard
+                          invite={effectiveInvite}
+                          isMe={isMe}
+                          timestamp={msg.timestamp}
+                          onRespond={(nextStatus) => {
+                            setGameInviteOverrides((prev) => ({ ...prev, [msg.id]: nextStatus }));
+                            const updatedText = encodeGameInvite({ ...effectiveInvite, status: nextStatus });
+                            supabase
+                              .from('chat_messages')
+                              .update({ text: updatedText })
+                              .eq('id', msg.id)
+                              .then(() => {});
+                          }}
+                          onEnterGame={(gameId) => {
+                            setSelectedGameType(gameId);
+                            setIsGameRoomOpen(true);
+                          }}
+                        />
+                      </div>
+                    );
+                  }
 
                   return (
                     <div
@@ -2779,15 +2820,19 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         }}
       />
 
-      {/* Salón de Juegos de la Comunidad (Ajedrez, Ludo 2-4p + Espectadores + Burbuja de chat) */}
+      {/* Salón de Juegos de la Comunidad (Ajedrez, Ludo, Conecta 4 y UNO + Espectadores + Burbuja de chat) */}
       <GameRoomModal
         isOpen={isGameRoomOpen}
-        onClose={() => setIsGameRoomOpen(false)}
+        onClose={() => {
+          setIsGameRoomOpen(false);
+          setSelectedGameType(null);
+        }}
         roomId={selectedCommunity.id}
         chatChannelId={selectedCommunity.id}
         roomTitle={selectedCommunity.name}
         currentUser={currentUser}
         isCommunity={true}
+        initialGame={selectedGameType}
       />
     </div>
   );

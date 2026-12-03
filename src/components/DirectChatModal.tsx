@@ -34,7 +34,9 @@ import { StickerPickerPanel } from './StickerPickerPanel';
 import { StickerCreatorModal } from './StickerCreatorModal';
 import { ContactProfileModal } from './ContactProfileModal';
 import { StickerMessageView } from './StickerMessageView';
-import { GameRoomModal } from './games/GameRoomModal';
+import { GameRoomModal, type BurbujaGameType } from './games/GameRoomModal';
+import { GameInviteBubbleCard } from './games/GameInviteBubbleCard';
+import { parseGameInvite, encodeGameInvite, type GameInviteStatus } from '../utils/gameInvite';
 
 function parseReplyMessage(rawText: string): {
   replyTo: { senderName: string; text: string; targetId?: string; thumbUrl?: string } | null;
@@ -171,6 +173,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
   const [stickerRefreshKey, setStickerRefreshKey] = useState(0);
   const [isContactProfileOpen, setIsContactProfileOpen] = useState(false);
   const [isGameRoomOpen, setIsGameRoomOpen] = useState(false);
+  const [selectedGameType, setSelectedGameType] = useState<BurbujaGameType | null>(null);
   const [replyingTo, setReplyingTo] = useState<{ id: string; senderName: string; text: string } | null>(null);
 
   // Manejo de gestos hacia atrás / Back button nativo
@@ -1446,6 +1449,52 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
             );
           }
 
+          // Tarjeta interactiva de invitación a juego (color Índigo/Cian + Aceptar/Rechazar/Entrar)
+          const parsedGameInvite = parseGameInvite(msg.text);
+          if (parsedGameInvite) {
+            return (
+              <div
+                key={msg.id}
+                className={`flex items-end gap-2 ${isMe ? 'justify-end' : 'justify-start'}`}
+              >
+                {!isMe && (
+                  <img
+                    src={msg.senderAvatar || contact.avatar}
+                    alt={msg.senderName}
+                    className="w-7 h-7 rounded-full object-cover border border-slate-700 mb-1 shrink-0"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = '/logo.svg';
+                    }}
+                  />
+                )}
+                <GameInviteBubbleCard
+                  invite={parsedGameInvite}
+                  isMe={Boolean(isMe)}
+                  timestamp={msg.timestamp}
+                  onRespond={(nextStatus: GameInviteStatus) => {
+                    const updatedText = encodeGameInvite({ ...parsedGameInvite, status: nextStatus });
+                    setChatList((prev) => {
+                      const updated = prev.map((m) => (m.id === msg.id ? { ...m, text: updatedText } : m));
+                      try {
+                        localStorage.setItem(`burbuja_dm_${directChatId}`, JSON.stringify(updated));
+                      } catch {}
+                      return updated;
+                    });
+                    supabase
+                      .from('chat_messages')
+                      .update({ text: updatedText })
+                      .eq('id', msg.id)
+                      .then(() => {});
+                  }}
+                  onEnterGame={(gameId) => {
+                    setSelectedGameType(gameId);
+                    setIsGameRoomOpen(true);
+                  }}
+                />
+              </div>
+            );
+          }
+
           const parsedReply = parseReplyMessage(msg.text);
           const replyPreviewText = msg.audioUrl
             ? '🎙️ Nota de voz'
@@ -2047,15 +2096,19 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
         onClose={() => setIsContactProfileOpen(false)}
       />
 
-      {/* Salón de Juegos 1 a 1 (Ajedrez y Ludo con burbuja flotante de chat) */}
+      {/* Salón de Juegos 1 a 1 (Ajedrez, Ludo, Conecta 4 y UNO con burbuja flotante de chat) */}
       <GameRoomModal
         isOpen={isGameRoomOpen}
-        onClose={() => setIsGameRoomOpen(false)}
+        onClose={() => {
+          setIsGameRoomOpen(false);
+          setSelectedGameType(null);
+        }}
         roomId={directChatId}
         chatChannelId={directChatId}
         roomTitle={`Chat con ${contact.name}`}
         currentUser={currentUser}
         isCommunity={false}
+        initialGame={selectedGameType}
       />
     </div>
   );

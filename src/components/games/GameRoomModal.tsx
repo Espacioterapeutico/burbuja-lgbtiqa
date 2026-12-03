@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Gamepad2, ArrowLeft, Sparkles, Users } from 'lucide-react';
 import type { UserProfile } from '../../types';
 import { supabase } from '../../lib/supabase';
 import { SUPERADMIN_PIN } from '../../services/authService';
 import { useBackHandler } from '../../utils/navigationManager';
+import { encodeGameInvite } from '../../utils/gameInvite';
 import { ChessBoardGame } from './ChessBoardGame';
 import { LudoBoardGame } from './LudoBoardGame';
 import { ConnectFourGame } from './ConnectFourGame';
@@ -78,6 +79,12 @@ export const GameRoomModal: React.FC<GameRoomModalProps> = ({
   const [activeGame, setActiveGame] = useState<BurbujaGameType | null>(initialGame);
   const [notifiedRoom, setNotifiedRoom] = useState<Record<string, boolean>>({});
 
+  useEffect(() => {
+    if (isOpen) {
+      setActiveGame(initialGame || null);
+    }
+  }, [isOpen, initialGame]);
+
   useBackHandler('game-room-modal', isOpen, () => {
     if (activeGame) {
       setActiveGame(null);
@@ -101,6 +108,14 @@ export const GameRoomModal: React.FC<GameRoomModalProps> = ({
         currentUser.id === 'superadmin-root' ||
         (currentUser.name || '').includes('Fundador');
 
+      const inviteEncoded = encodeGameInvite({
+        gameId,
+        gameName: gameMeta?.name || 'Juego',
+        emoji: gameMeta?.emoji || '🎮',
+        status: 'pending',
+        hostName: currentUser.name
+      });
+
       supabase
         .from('chat_messages')
         .insert({
@@ -109,7 +124,7 @@ export const GameRoomModal: React.FC<GameRoomModalProps> = ({
           sender_name: isFounder ? 'Burbuja LGBTIQ' : currentUser.name,
           sender_avatar: isFounder ? '/logo.svg' : (currentUser.avatar || '/logo.svg'),
           sender_pronouns: isFounder ? 'Oficial' : (currentUser.pronouns || ''),
-          text: `🎮 ${currentUser.name} abrió una mesa de ${gameMeta?.emoji} ${gameMeta?.name}. ¡Toca el botón 🎮 arriba para unirte o ver en vivo!`
+          text: inviteEncoded
         })
         .then(() => {});
     }

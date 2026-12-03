@@ -259,11 +259,21 @@ async function normalizeIncomingBody(rawBody) {
           .filter(Boolean);
         const rawText = String(rec.text || '');
         const storyReactMatch = rawText.match(/Reaccionó a tu historia con\s+(.+)$/);
-        const dmBody = isZump
-          ? `${senderName || 'Alguien'} te ha enviado un zumbido ⚡`
-          : storyReactMatch
-          ? `${senderName || 'Alguien'} reaccionó a tu historia con ${storyReactMatch[1].trim()}`
-          : `${senderName || 'Alguien'} te envió un mensaje.`;
+        const gameInviteMatch = rawText.match(/^\[GAME_INVITE:([^|]+)\|([^|]+)\|([^|]+)\|([^|]+)\|([^\]]+)\]/);
+        let dmBody = `${senderName || 'Alguien'} te envió un mensaje.`;
+        if (isZump) {
+          dmBody = `${senderName || 'Alguien'} te ha enviado un zumbido ⚡`;
+        } else if (storyReactMatch) {
+          dmBody = `${senderName || 'Alguien'} reaccionó a tu historia con ${storyReactMatch[1].trim()}`;
+        } else if (gameInviteMatch) {
+          let gName = 'un juego';
+          let gEmoji = '🎮';
+          try {
+            gName = decodeURIComponent(gameInviteMatch[2]);
+            gEmoji = decodeURIComponent(gameInviteMatch[3]);
+          } catch {}
+          dmBody = `🎮 ${senderName || 'Alguien'} te invitó a jugar ${gEmoji} ${gName}`;
+        }
         return {
           targetPins: pins,
           excludePin: senderPin,

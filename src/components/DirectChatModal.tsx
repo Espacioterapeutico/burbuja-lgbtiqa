@@ -33,7 +33,7 @@ import { ContactProfileModal } from './ContactProfileModal';
 import { StickerMessageView } from './StickerMessageView';
 
 function parseReplyMessage(rawText: string): {
-  replyTo: { senderName: string; text: string } | null;
+  replyTo: { senderName: string; text: string; targetId?: string } | null;
   body: string;
 } {
   if (!rawText || !rawText.startsWith('[REPLY:')) {
@@ -42,13 +42,14 @@ function parseReplyMessage(rawText: string): {
   const endIdx = rawText.indexOf(']');
   if (endIdx === -1) return { replyTo: null, body: rawText };
   const meta = rawText.slice(7, endIdx);
-  const sepIdx = meta.indexOf('|');
-  if (sepIdx === -1) return { replyTo: null, body: rawText };
+  const parts = meta.split('|');
+  if (parts.length < 2) return { replyTo: null, body: rawText };
   try {
-    const senderName = decodeURIComponent(meta.slice(0, sepIdx));
-    const snippet = decodeURIComponent(meta.slice(sepIdx + 1));
+    const senderName = decodeURIComponent(parts[0]);
+    const snippet = decodeURIComponent(parts[1]);
+    const targetId = parts[2] ? decodeURIComponent(parts[2]) : undefined;
     const body = rawText.slice(endIdx + 1).trimStart();
-    return { replyTo: { senderName, text: snippet }, body };
+    return { replyTo: { senderName, text: snippet, targetId }, body };
   } catch {
     return { replyTo: null, body: rawText };
   }
@@ -192,6 +193,9 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
   const clearedAtMsRef = useRef<number>(0);
   const [peerReadAtMs, setPeerReadAtMs] = useState<number>(0);
   const [isPeerTyping, setIsPeerTyping] = useState<boolean>(false);
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+  const highlightTimerRef = useRef<any>(null);
+  const msgElementRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const realtimeChannelRef = useRef<any>(null);
   const peerTypingTimerRef = useRef<any>(null);
   const myTypingStopTimerRef = useRef<any>(null);
@@ -517,6 +521,41 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
     }
   };
 
+  const handleJumpToMessage = (targetId?: string, fallbackSender?: string, fallbackSnippet?: string) => {
+    let resolvedId = targetId && msgElementRefs.current[targetId] ? targetId : null;
+
+    if (!resolvedId && fallbackSnippet) {
+      const cleanSnippet = fallbackSnippet.trim().toLowerCase();
+      // Buscar desde el mensaje más reciente hacia atrás
+      for (let i = chatList.length - 1; i >= 0; i--) {
+        const candidate = chatList[i];
+        const parsed = parseReplyMessage(candidate.text || '');
+        const candidateBody = (parsed.body || '').trim().toLowerCase();
+        const senderMatches = !fallbackSender || candidate.senderName === fallbackSender;
+        if (
+          senderMatches &&
+          (candidateBody.startsWith(cleanSnippet) ||
+            (cleanSnippet === '📷 foto' && !!candidate.imageUrl) ||
+            (cleanSnippet === '🎙️ nota de voz' && !!candidate.audioUrl))
+        ) {
+          resolvedId = candidate.id;
+          break;
+        }
+      }
+    }
+
+    if (!resolvedId) return;
+    const el = msgElementRefs.current[resolvedId];
+    if (!el) return;
+
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setHighlightedMsgId(resolvedId);
+    if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedMsgId(null);
+    }, 1800);
+  };
+
   // Auto-ajustar altura del textarea conforme el usuario escribe (hasta ~5 líneas)
   useEffect(() => {
     const el = textareaRef.current;
@@ -820,7 +859,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
 
     const rawBodyText = inputMessage.trim() || (isEphemeral ? '① Foto para ver una sola vez' : attachedPhoto ? '📷 Foto enviada' : '');
     const finalText = replyingTo
-      ? `[REPLY:${encodeURIComponent(replyingTo.senderName)}|${encodeURIComponent(replyingTo.text.slice(0, 100))}] ${rawBodyText}`
+      ? `[REPLY:${encodeURIComponent(replyingTo.senderName)}|${encodeURIComponent(replyingTo.text.slice(0, 100))}|${encodeURIComponent(replyingTo.id)}] ${rawBodyText}`
       : rawBodyText;
 
     const newMsg: ChatMessage = {
@@ -1247,26 +1286,42 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
               )}
 
               <div
-                className={`max-w-[75%] rounded-2xl p-3 shadow-md ${
+                ref={(el) => {
+                  msgElementRefs.current[msg.id] = el;
+                }}
+                className={`max-w-[75%] rounded-2xl p-3 shadow-md transition-all duration-300 ${
                   isMe
                     ? 'keep-white bg-pink-600 text-white rounded-br-none'
                     : 'bg-slate-900 border border-slate-800 text-slate-200 rounded-bl-none'
+                } ${
+                  highlightedMsgId === msg.id
+                    ? 'ring-3 ring-cyan-400 scale-[1.02] shadow-[0_0_24px_rgba(34,211,238,0.65)]'
+                    : ''
                 }`}
               >
-                {/* Cita de mensaje respondido estilo WhatsApp */}
+                {/* Cita de mensaje respondido estilo WhatsApp (toca para saltar al mensaje original) */}
                 {parsedReply.replyTo && (
-                  <div
-                    className={`mb-2 px-2.5 py-1.5 rounded-xl border-l-3 text-[11px] ${
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleJumpToMessage(
+                        parsedReply.replyTo?.targetId,
+                        parsedReply.replyTo?.senderName,
+                        parsedReply.replyTo?.text
+                      )
+                    }
+                    className={`w-full text-left mb-2 px-2.5 py-1.5 rounded-xl border-l-3 text-[11px] cursor-pointer active:scale-[0.99] transition-transform ${
                       isMe
-                        ? 'bg-black/20 border-white/80 text-white/95'
-                        : 'bg-pink-500/10 border-pink-500 text-slate-600 dark:text-slate-300'
+                        ? 'bg-black/20 hover:bg-black/30 border-white/80 text-white/95'
+                        : 'bg-pink-500/10 hover:bg-pink-500/20 border-pink-500 text-slate-600 dark:text-slate-300'
                     }`}
+                    title="Tocar para ver el mensaje original"
                   >
                     <p className={`text-[10px] font-black truncate ${isMe ? 'text-pink-100' : 'text-pink-600 dark:text-pink-400'}`}>
                       {parsedReply.replyTo.senderName}
                     </p>
                     <p className="truncate opacity-90">{parsedReply.replyTo.text}</p>
-                  </div>
+                  </button>
                 )}
                 {/* 1. Archivo Multimedia "Ver una sola vez" */}
                 {isViewOnceMsg ? (
@@ -1458,17 +1513,22 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
         onSelectSticker={handleSendSticker}
       />
 
-      {/* Barra de vista previa al responder un mensaje */}
+      {/* Barra de vista previa al responder un mensaje (toca para saltar al mensaje) */}
       {replyingTo && (
         <div className="px-3 py-2 bg-slate-100 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 animate-in fade-in duration-150">
-          <div className="min-w-0 flex-1 pl-2.5 border-l-3 border-pink-500">
+          <button
+            type="button"
+            onClick={() => handleJumpToMessage(replyingTo.id, replyingTo.senderName, replyingTo.text)}
+            className="min-w-0 flex-1 pl-2.5 border-l-3 border-pink-500 text-left cursor-pointer"
+            title="Ir al mensaje original"
+          >
             <p className="text-[10px] font-black text-pink-600 dark:text-pink-400 truncate">
               Respondiendo a {replyingTo.senderName}
             </p>
             <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
               {replyingTo.text}
             </p>
-          </div>
+          </button>
           <button
             type="button"
             onClick={() => setReplyingTo(null)}

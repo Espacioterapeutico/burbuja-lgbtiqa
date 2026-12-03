@@ -672,17 +672,25 @@ export function App() {
             communitiesCreated: []
           }))
         );
-        // Sincronizar en vivo los pases disponibles y datos del usuario activo desde Supabase
+        // Sincronizar en vivo los pases disponibles y fecha de nacimiento del usuario activo desde Supabase
         const myCleanPin = (currentUser?.pin || '').toUpperCase().trim();
         const myRow = data.find(
           (p: any) =>
             p.id === currentUser.id ||
             (myCleanPin && String(p.pin || '').toUpperCase().trim() === myCleanPin)
         );
-        if (myRow && typeof myRow.invitations_remaining === 'number') {
+        if (myRow) {
+          const parsedBirthDate = String(myRow.cedula_hash || '').includes('::')
+            ? (String(myRow.cedula_hash).split('::')[7] || undefined)
+            : undefined;
           setCurrentUser((prev) => {
-            if (prev.invitationsRemaining === myRow.invitations_remaining) return prev;
-            const nextUser = { ...prev, invitationsRemaining: myRow.invitations_remaining };
+            const nextInvites =
+              typeof myRow.invitations_remaining === 'number'
+                ? myRow.invitations_remaining
+                : prev.invitationsRemaining;
+            const nextBirth = parsedBirthDate || prev.birthDate;
+            if (prev.invitationsRemaining === nextInvites && prev.birthDate === nextBirth) return prev;
+            const nextUser = { ...prev, invitationsRemaining: nextInvites, birthDate: nextBirth };
             try {
               localStorage.setItem('burbuja_user_session', JSON.stringify(nextUser));
             } catch {}
@@ -1387,6 +1395,61 @@ export function App() {
       setToasts(prev => prev.filter(t => t.id !== toast.id));
     }, 4500);
   };
+
+  // Felicitación automática de ¡Feliz Cumpleaños! (una vez al año, con toast + push FCM + mensaje oficial)
+  useEffect(() => {
+    if (!isLoggedIn || !currentUser?.birthDate || !currentUser?.pin) return;
+    const match = String(currentUser.birthDate).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return;
+
+    const now = new Date();
+    const todayMonth = String(now.getMonth() + 1).padStart(2, '0');
+    const todayDay = String(now.getDate()).padStart(2, '0');
+    if (match[2] !== todayMonth || match[3] !== todayDay) return;
+
+    const cleanPin = currentUser.pin.toUpperCase().trim();
+    const yearKey = `burbuja_bday_wished_${cleanPin}_${now.getFullYear()}`;
+    try {
+      if (localStorage.getItem(yearKey) === '1') return;
+      localStorage.setItem(yearKey, '1');
+    } catch {}
+
+    const firstName = (currentUser.name || 'amigx').split(' ')[0];
+    const bdayMsg = `🎂 ¡Feliz Cumpleaños, ${firstName}! Toda la comunidad Burbuja LGBTIQA+ te desea un día lleno de amor, orgullo y alegría 🏳️‍🌈✨`;
+
+    triggerMsnToast({
+      id: `toast-birthday-${now.getFullYear()}`,
+      title: `🎂 ¡Feliz Cumpleaños, ${firstName}!`,
+      message: 'Desde Burbuja LGBTIQA+ te deseamos un día maravilloso lleno de amor y orgullo 🏳️‍🌈🎉',
+      avatar: '/logo.svg'
+    });
+
+    // Enviar notificación push FCM de cumpleaños desde la app
+    pushNotificationService.sendBackgroundPush({
+      targetPins: [cleanPin],
+      title: `🎂 ¡Feliz Cumpleaños, ${firstName}!`,
+      body: 'Desde Burbuja LGBTIQA+ te deseamos un día maravilloso lleno de amor y orgullo 🏳️‍🌈🎉',
+      type: 'general',
+      icon: '/bubble-icon-192.png',
+      tag: `birthday-${cleanPin}-${now.getFullYear()}`
+    });
+
+    // Enviar mensaje oficial de cumpleaños al chat con Burbuja LGBTIQ (si no es la cuenta oficial)
+    if (cleanPin !== SUPERADMIN_PIN) {
+      const dmId = `dm_${[cleanPin, SUPERADMIN_PIN].sort().join('_')}`;
+      supabase
+        .from('chat_messages')
+        .insert({
+          id: `dm-bday-${cleanPin}-${now.getFullYear()}`,
+          community_id: dmId,
+          sender_name: 'Burbuja LGBTIQ',
+          sender_avatar: '/logo.svg',
+          sender_pronouns: 'Oficial',
+          text: bdayMsg
+        })
+        .then(() => {});
+    }
+  }, [isLoggedIn, currentUser?.birthDate, currentUser?.pin, currentUser?.name]);
 
   // Status Handlers
   const handleUpdateStatus = (newStatus: UserStatus, customLabel?: string, customColor?: string) => {

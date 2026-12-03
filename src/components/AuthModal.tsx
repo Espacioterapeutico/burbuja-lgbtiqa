@@ -55,6 +55,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [regCollective, setRegCollective] = useState<CollectiveCode>('G');
   const [regPronouns, setRegPronouns] = useState('Él / Him');
   const [regCedula, setRegCedula] = useState('');
+  const [regBirthDate, setRegBirthDate] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [showRegPass, setShowRegPass] = useState(false);
   const [referralPin, setReferralPin] = useState('');
@@ -143,6 +144,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
 
+    if (!regBirthDate) {
+      setError('Por favor ingresa tu fecha de nacimiento.');
+      return;
+    }
+
     if (cleanPass.length < 4) {
       setError('Tu contraseña debe tener al menos 4 caracteres.');
       return;
@@ -176,6 +182,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         pronouns: regPronouns,
         collective: regCollective,
         cedula: cleanCedula,
+        birthDate: regBirthDate,
         password: cleanPass,
         securityQuestion1: finalQ1,
         securityAnswer1: finalA1,
@@ -535,6 +542,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     onChange={(e) => setRegCedula(e.target.value.toUpperCase())}
                     required
                     className="w-full bg-slate-950 border border-slate-800 focus:border-pink-500 rounded-xl py-2 px-3 text-xs text-slate-200 placeholder:text-slate-600 focus:outline-none font-mono"
+                  />
+                </div>
+
+                {/* Fecha de Nacimiento (para felicitación automática de cumpleaños) */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[10px] font-bold text-slate-300 uppercase tracking-wider">
+                      🎂 Fecha de Nacimiento
+                    </label>
+                    <span className="text-[9px] text-pink-400/80">Para saludarte en tu día</span>
+                  </div>
+                  <input
+                    type="date"
+                    value={regBirthDate}
+                    max={new Date().toISOString().slice(0, 10)}
+                    onChange={(e) => setRegBirthDate(e.target.value)}
+                    required
+                    className="w-full bg-slate-950 border border-slate-800 focus:border-pink-500 rounded-xl py-2 px-3 text-xs text-slate-200 focus:outline-none"
                   />
                 </div>
 

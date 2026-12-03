@@ -149,6 +149,7 @@ export interface RegisterParams {
   securityAnswer1: string;
   securityQuestion2: string;
   securityAnswer2: string;
+  birthDate?: string;
   avatar?: string;
 }
 
@@ -246,9 +247,11 @@ export const authService = {
     const q1Safe = encodeURIComponent(params.securityQuestion1.trim());
     const q2Safe = encodeURIComponent(params.securityQuestion2.trim());
 
+    const cleanBirthDate = (params.birthDate || '').trim();
+
     // Codificación segura en cedula_hash:
-    // cedulaHashVal::passwordHashVal::cleanEmail::q1Safe::a1Hash::q2Safe::a2Hash
-    const combinedAuthHash = `${cedulaHashVal}::${passwordHashVal}::${cleanEmail}::${q1Safe}::${a1Hash}::${q2Safe}::${a2Hash}`;
+    // cedulaHashVal::passwordHashVal::cleanEmail::q1Safe::a1Hash::q2Safe::a2Hash::birthDate
+    const combinedAuthHash = `${cedulaHashVal}::${passwordHashVal}::${cleanEmail}::${q1Safe}::${a1Hash}::${q2Safe}::${a2Hash}::${cleanBirthDate}`;
 
     const profileData: Record<string, any> = {
       id: `u-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
@@ -343,6 +346,7 @@ export const authService = {
       reputationScore: profileData.reputation_score,
       radarVisible: profileData.radar_visible,
       city: profileData.city,
+      birthDate: cleanBirthDate || undefined,
       isEnabled: false
     };
 
@@ -457,6 +461,7 @@ export const authService = {
       reputationScore: found.reputation_score,
       radarVisible: found.radar_visible,
       city: found.city,
+      birthDate: storedCedulaField.includes('::') ? (storedCedulaField.split('::')[7] || undefined) : undefined,
       isEnabled: found.is_enabled !== false
     };
 
@@ -638,7 +643,8 @@ export const authService = {
     // Generar nuevo hash de contraseña
     const newPassHash = hashPassword(params.newPassword.trim());
     const baseCedulaPart = parts[0] || hashCedula(found.cedula_hash || found.pin);
-    const newCombinedAuthHash = `${baseCedulaPart}::${newPassHash}::${cleanEmail}::${q1Safe}::${storedA1Hash}::${q2Safe}::${storedA2Hash}`;
+    const storedBirthDate = parts[7] || '';
+    const newCombinedAuthHash = `${baseCedulaPart}::${newPassHash}::${cleanEmail}::${q1Safe}::${storedA1Hash}::${q2Safe}::${storedA2Hash}::${storedBirthDate}`;
 
     // Actualizar en Supabase
     try {

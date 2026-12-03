@@ -417,10 +417,17 @@ export default async function handler(req, res) {
                 TTL: '86400',
               },
               notification: {
+                title: String(title).slice(0, 120),
+                body: String(messageBody).slice(0, 240),
                 icon: absIcon,
                 badge: absBadge,
                 tag: uniqueTag,
-                renotify: true,
+                data: {
+                  url: absLink,
+                  type: String(type),
+                  communityId: String(communityId),
+                  senderPin: String(senderPin),
+                },
               },
               fcm_options: {
                 link: absLink,

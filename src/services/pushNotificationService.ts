@@ -38,11 +38,32 @@ function getDeviceInfo(): string {
 }
 
 export const pushNotificationService = {
+  isIOS(): boolean {
+    if (typeof navigator === 'undefined') return false;
+    const ua = navigator.userAgent || '';
+    const isTouchMac = navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1;
+    return /iPhone|iPad|iPod/i.test(ua) || isTouchMac;
+  },
+
+  isStandalonePWA(): boolean {
+    if (typeof window === 'undefined') return false;
+    const nav = window.navigator as Navigator & { standalone?: boolean };
+    return (
+      nav.standalone === true ||
+      window.matchMedia?.('(display-mode: standalone)').matches === true
+    );
+  },
+
+  isIOSNotStandalone(): boolean {
+    return this.isIOS() && !this.isStandalonePWA();
+  },
+
   isSupported(): boolean {
     return (
       typeof window !== 'undefined' &&
       'Notification' in window &&
       'serviceWorker' in navigator &&
+      'PushManager' in window &&
       window.isSecureContext
     );
   },
@@ -52,7 +73,7 @@ export const pushNotificationService = {
     const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
     const isAndroid = /Android/i.test(ua);
     const isWebView = /; wv\)/i.test(ua) || (isAndroid && !('Notification' in window));
-    const isIOS = /iPhone|iPad|iPod/i.test(ua);
+    const isIOS = this.isIOS();
 
     if (!window.isSecureContext) {
       return 'Debes abrir la app desde su enlace HTTPS (https://...) para activar notificaciones.';
@@ -60,11 +81,14 @@ export const pushNotificationService = {
     if (isWebView) {
       return 'Estás en el APK (WebView de Android), que no soporta Web Push. Abre la web en Chrome e instálala como app (PWA) para recibir notificaciones en segundo plano.';
     }
-    if (isIOS && !('Notification' in window)) {
-      return 'En iPhone, toca Compartir → "Agregar a pantalla de inicio" y abre la app desde el ícono para activar notificaciones.';
+    if (isIOS && !this.isStandalonePWA()) {
+      return 'En iPhone, abre esta web en Safari, toca Compartir (↑) → "Agregar a pantalla de inicio" y abre Burbuja desde ese ícono para activar notificaciones en segundo plano.';
     }
-    if (!('Notification' in window) || !('serviceWorker' in navigator)) {
-      return 'Este navegador no soporta notificaciones push en segundo plano. Usa Chrome, Edge o Firefox.';
+    if (isIOS && (!('Notification' in window) || !('PushManager' in window))) {
+      return 'En iPhone necesitas iOS 16.4 o superior y abrir Burbuja desde el ícono en tu Pantalla de Inicio (instalada desde Safari) para recibir notificaciones en segundo plano.';
+    }
+    if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      return 'Este navegador no soporta notificaciones push en segundo plano. Usa Safari (en pantalla de inicio), Chrome, Edge o Firefox.';
     }
     return 'Notificaciones push disponibles.';
   },
@@ -96,10 +120,13 @@ export const pushNotificationService = {
       let reg = await navigator.serviceWorker.getRegistration('/firebase-messaging-sw.js');
       if (!reg) {
         reg = await navigator.serviceWorker.register('/firebase-messaging-sw.js', { scope: '/' });
+      } else {
+        reg.update().catch(() => {});
       }
-      // Esperar a que el Service Worker esté activo antes de solicitar token FCM
+      // Esperar a que el Service Worker esté activo antes de solicitar token FCM (clave en iOS Safari)
       if (!reg.active) {
-        await navigator.serviceWorker.ready;
+        const readyReg = await navigator.serviceWorker.ready;
+        return readyReg || reg;
       }
       return reg;
     } catch (err) {

@@ -47,7 +47,6 @@ messaging.onBackgroundMessage((payload) => {
     icon,
     badge,
     tag: uniqueTag,
-    renotify: true,
     vibrate: isZump ? [200, 100, 200, 100, 300] : [120, 60, 120],
     data: {
       url: payload.data?.url || '/',
@@ -62,7 +61,9 @@ messaging.onBackgroundMessage((payload) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = event.notification?.data?.url || '/';
+  const rawData = event.notification?.data || {};
+  const nestedData = rawData?.FCM_MSG?.data || rawData;
+  const targetUrl = nestedData?.url || '/';
 
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
@@ -71,7 +72,7 @@ self.addEventListener('notificationclick', (event) => {
           client.focus();
           client.postMessage({
             type: 'BURBUJA_NOTIFICATION_CLICK',
-            data: event.notification?.data || {},
+            data: nestedData,
           });
           return;
         }

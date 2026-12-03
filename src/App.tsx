@@ -2590,15 +2590,44 @@ export function App() {
   };
 
   const handleToggleUserEnabled = (userId: string) => {
-    setManagedUsers(prev =>
-      prev.map(u => (u.id === userId ? { ...u, isEnabled: !u.isEnabled } : u))
-    );
+    setManagedUsers(prev => {
+      const target = prev.find(u => u.id === userId);
+      const nextEnabled = target ? !target.isEnabled : true;
+      if (target) {
+        supabase
+          .from('profiles')
+          .update({ is_enabled: nextEnabled })
+          .eq('pin', target.pin.toUpperCase().trim())
+          .then(() => {});
+      }
+      return prev.map(u => (u.id === userId ? { ...u, isEnabled: nextEnabled } : u));
+    });
   };
 
   const handleGrantInvitations = (userId: string, count: number) => {
-    setManagedUsers(prev =>
-      prev.map(u => (u.id === userId ? { ...u, invitationsRemaining: Math.max(0, u.invitationsRemaining + count) } : u))
-    );
+    setManagedUsers(prev => {
+      const target = prev.find(u => u.id === userId);
+      const nextCount = target ? Math.max(0, target.invitationsRemaining + count) : Math.max(0, count);
+      if (target) {
+        supabase
+          .from('profiles')
+          .update({ invitations_remaining: nextCount })
+          .eq('pin', target.pin.toUpperCase().trim())
+          .then(() => {});
+      }
+      return prev.map(u => (u.id === userId ? { ...u, invitationsRemaining: nextCount } : u));
+    });
+  };
+
+  const handleDeleteCommunityPost = async (postId: string, communityId: string) => {
+    setPosts(prev => prev.filter(p => p.id !== postId));
+    await mediaContentService.deleteCommunityPost(postId, communityId);
+    triggerMsnToast({
+      id: `toast-del-post-${Date.now()}`,
+      title: 'Publicación eliminada 🗑️',
+      message: 'Tu publicación fue borrada de la comunidad.',
+      avatar: currentUser.avatar
+    });
   };
 
   const handleToggleCommunityFreeze = (commId: string) => {
@@ -3010,6 +3039,7 @@ export function App() {
                 onAddContact={handleAddContact}
                 onOpenReport={(contact) => setReportTargetContact(contact)}
                 onPublishPost={handlePublishCommunityPost}
+                onDeletePost={handleDeleteCommunityPost}
                 onSharePostToStory={handleSharePostToStory}
                 contacts={contacts}
                 onInviteContactToCommunity={handleInviteContactToCommunity}

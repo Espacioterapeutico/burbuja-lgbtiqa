@@ -66,25 +66,31 @@ interface DirectChatModalProps {
 
 /**
  * Burbujita minimalista con líneas que representa el estado del mensaje:
- * - Reloj adentro: No enviado / enviando
- * - Check adentro: Enviado
- * - Sobrecito abierto adentro: Recibido / entregado
+ * - Reloj adentro: Enviando
+ * - Sobre cerrado adentro: Llegó / entregado (sin leer)
+ * - Sobre abierto adentro: Leído por la otra persona
  */
-const MessageStatusBubble: React.FC<{ status?: 'sending' | 'sent' | 'delivered' | 'failed' }> = ({ status = 'delivered' }) => {
+const MessageStatusBubble: React.FC<{ status?: 'sending' | 'sent' | 'delivered' | 'read' | 'failed' }> = ({ status = 'delivered' }) => {
   const label =
     status === 'sending'
-      ? 'Burbuja: No enviado aún (Reloj)'
-      : status === 'sent'
-      ? 'Burbuja: Mensaje enviado (Check)'
+      ? 'Enviando...'
+      : status === 'read'
+      ? 'Leído (Sobre abierto)'
       : status === 'failed'
-      ? 'Burbuja: No se pudo enviar'
-      : 'Burbuja: Mensaje recibido (Sobrecito abierto)';
+      ? 'No se pudo enviar'
+      : 'Entregado (Sobre cerrado)';
 
   return (
     <span title={label} className="inline-flex items-center">
       <svg
         viewBox="0 0 20 20"
-        className={`w-3.5 h-3.5 inline-block shrink-0 ml-1 ${status === 'failed' ? 'text-rose-300' : 'text-pink-200/90'}`}
+        className={`w-3.5 h-3.5 inline-block shrink-0 ml-1 ${
+          status === 'failed'
+            ? 'text-rose-300'
+            : status === 'read'
+            ? 'text-cyan-200'
+            : 'text-pink-200/90'
+        }`}
         fill="none"
         stroke="currentColor"
         strokeLinecap="round"
@@ -95,24 +101,27 @@ const MessageStatusBubble: React.FC<{ status?: 'sending' | 'sent' | 'delivered' 
         <path d="M14 6a6 6 0 0 0-2.5-1.5" strokeWidth="1" opacity="0.9" />
 
         {status === 'sending' && (
-          /* ⏱️ Reloj minimalista de líneas (no enviado / pendiente) */
+          /* ⏱️ Reloj minimalista de líneas (pendiente) */
           <>
             <circle cx="10" cy="10" r="4.2" strokeWidth="1" strokeDasharray="1.5 1" opacity="0.9" />
             <path d="M10 7.8v2.4l1.6 1" strokeWidth="1.1" />
           </>
         )}
 
-        {status === 'sent' && (
-          /* ✓ Check o flechita minimalista adentro (enviado) */
-          <path d="M6.5 10.5l2.2 2.2 4.5-4.8" strokeWidth="1.3" />
+        {(status === 'sent' || status === 'delivered') && (
+          /* ✉️ Sobre CERRADO (el mensaje llegó pero aún no está leído) */
+          <>
+            <rect x="5.8" y="7.6" width="8.4" height="5.6" rx="0.9" strokeWidth="1.15" />
+            <path d="M6.2 8.1l3.8 2.8 3.8-2.8" strokeWidth="1.1" />
+          </>
         )}
 
-        {status === 'delivered' && (
-          /* ✉️ Sobrecito abierto adentro (recibido / entregado) */
+        {status === 'read' && (
+          /* 📩 Sobre ABIERTO (leído) */
           <>
-            <path d="M6 10v4.2h8v-4.2" strokeWidth="1.1" />
-            <path d="M6 10l4 2.8 4-2.8" strokeWidth="1" />
-            <path d="M6 10l4-2.6 4 2.6" strokeWidth="1.1" />
+            <path d="M6 10v4.2h8v-4.2" strokeWidth="1.15" />
+            <path d="M6 10l4 2.7 4-2.7" strokeWidth="1.05" />
+            <path d="M6 10l4-2.8 4 2.8" strokeWidth="1.15" />
           </>
         )}
 
@@ -175,6 +184,8 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
   const voiceTimerRef = useRef<any>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const lastScrolledMsgIdRef = useRef<string | null>(null);
+  const [peerReadAtMs, setPeerReadAtMs] = useState<number>(0);
 
   if (!isOpen || !contact) return null;
 
@@ -338,7 +349,20 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
           }
         }
       )
-      .subscribe();
+      .on('broadcast', { event: 'chat_read' }, ({ payload }: any) => {
+        if (payload?.readerPin && payload.readerPin.toUpperCase() !== currentUser.pin.toUpperCase()) {
+          setPeerReadAtMs(Date.now());
+        }
+      })
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          channel.send({
+            type: 'broadcast',
+            event: 'chat_read',
+            payload: { readerPin: currentUser.pin }
+          });
+        }
+      });
 
     return () => {
       document.removeEventListener('visibilitychange', handleWakeSync);
@@ -349,9 +373,13 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
     };
   }, [directChatId]);
 
-  // Scroll automático hacia el último mensaje
+  // Scroll automático SOLO cuando cambia el último mensaje (evita bajar cuando el usuario sube a leer)
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const lastId = chatList.length > 0 ? chatList[chatList.length - 1].id : null;
+    if (lastId && lastId !== lastScrolledMsgIdRef.current) {
+      lastScrolledMsgIdRef.current = lastId;
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
   }, [chatList]);
 
   // Auto-ajustar altura del textarea conforme el usuario escribe (hasta ~5 líneas)
@@ -1075,16 +1103,26 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
                   !isViewOnceMsg && <p className="text-xs leading-relaxed whitespace-pre-wrap">{parsedReply.body}</p>
                 )}
 
-                {/* Pie de mensaje: Hora + Burbujita con líneas minimalistas (Reloj / Check / Sobrecito) */}
+                {/* Pie de mensaje: Hora + Sobre cerrado (entregado) / Sobre abierto (leído) */}
                 <div
                   className={`text-[9px] flex items-center justify-end gap-1 mt-1 font-mono ${
                     isMe ? 'text-pink-200' : 'text-slate-500'
                   }`}
                 >
                   <span>{msg.timestamp}</span>
-                  {isMe && (
-                    <MessageStatusBubble status={msg.deliveryStatus || 'delivered'} />
-                  )}
+                  {isMe && (() => {
+                    const msgIndex = chatList.findIndex(x => x.id === msg.id);
+                    const hasPeerReplyAfter =
+                      msgIndex !== -1 &&
+                      chatList.slice(msgIndex + 1).some(x => x.senderName !== currentUser.name && x.senderName !== 'Burbuja LGBTIQ');
+                    const effectiveStatus =
+                      msg.deliveryStatus === 'sending' || msg.deliveryStatus === 'failed'
+                        ? msg.deliveryStatus
+                        : (hasPeerReplyAfter || peerReadAtMs > 0)
+                        ? 'read'
+                        : 'delivered';
+                    return <MessageStatusBubble status={effectiveStatus} />;
+                  })()}
                 </div>
               </div>
 

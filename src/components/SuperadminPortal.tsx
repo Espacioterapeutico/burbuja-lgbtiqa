@@ -52,7 +52,9 @@ export const SuperadminPortal: React.FC<SuperadminPortalProps> = ({
   // --- TAB USUARIOS STATE ---
   const [userSearch, setUserSearch] = useState('');
   const [userFilter, setUserFilter] = useState<'todos' | 'activos' | 'inhabilitados'>('todos');
-  const [selectedUser, setSelectedUser] = useState<ManagedUser | null>(users[0] || null);
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(users[0]?.id || null);
+  const selectedUser = (selectedUserId ? users.find(u => u.id === selectedUserId) : null) || users[0] || null;
+  const setSelectedUser = (u: ManagedUser | null) => setSelectedUserId(u?.id || null);
 
   // --- TAB DENUNCIAS STATE ---
   const [selectedReport, setSelectedReport] = useState<UserReport | null>(reports[0] || null);

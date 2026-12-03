@@ -35,7 +35,8 @@ import {
   Video,
   Type,
   EyeOff,
-  Eye
+  Eye,
+  Trash2
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import type { Community, CommunityPost, ChatMessage, UserProfile, CommunityRole, Contact, PostType } from '../types';
@@ -68,6 +69,7 @@ interface CommunityViewProps {
   onAddContact?: (contact: Contact) => void;
   onOpenReport?: (contact: Contact) => void;
   onPublishPost?: (payload: MediaStudioPayload) => Promise<void> | void;
+  onDeletePost?: (postId: string, communityId: string) => void;
   onSharePostToStory?: (post: CommunityPost, community: Community) => void;
   contacts?: Contact[];
   onInviteContactToCommunity?: (contact: Contact, community: Community) => void;
@@ -139,6 +141,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   onAddContact,
   onOpenReport,
   onPublishPost,
+  onDeletePost,
   onSharePostToStory,
   contacts = [],
   onInviteContactToCommunity
@@ -1201,6 +1204,27 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       <span className="text-[10px] font-bold drop-shadow">Historia</span>
                     </button>
                   )}
+
+                  {/* 3.6 Botón de Eliminar Post (solo si yo lo publiqué) */}
+                  {onDeletePost &&
+                    (post.creatorPin || '').toUpperCase().trim() === (currentUser.pin || '').toUpperCase().trim() && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (window.confirm('¿Eliminar esta publicación de la comunidad?')) {
+                            onDeletePost(post.id, selectedCommunity.id);
+                          }
+                        }}
+                        className="flex flex-col items-center gap-0.5 text-rose-300 hover:text-rose-200 active:scale-110 transition-transform cursor-pointer"
+                        title="Eliminar mi publicación"
+                      >
+                        <div className="p-2.5 rounded-full bg-rose-950/70 hover:bg-rose-600/80 border border-rose-400/40 backdrop-blur-md shadow-md transition-colors">
+                          <Trash2 className="w-5 h-5 text-rose-200" />
+                        </div>
+                        <span className="text-[10px] font-bold drop-shadow">Borrar</span>
+                      </button>
+                    )}
 
                   {/* 4. Botón de Sonido (si es video o tiene música) */}
                   {(post.type === 'video' || post.musicPreviewUrl) && (

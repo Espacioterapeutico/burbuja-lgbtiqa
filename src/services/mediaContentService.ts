@@ -139,6 +139,23 @@ export const mediaContentService = {
   },
 
   /**
+   * Elimina una publicación de comunidad de Supabase y LocalStorage
+   */
+  async deleteCommunityPost(postId: string, communityId: string): Promise<void> {
+    if (!postId) return;
+    const storageKey = `burbuja_posts_${communityId}`;
+    try {
+      const existing: CommunityPost[] = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      localStorage.setItem(storageKey, JSON.stringify(existing.filter(p => p.id !== postId)));
+    } catch {}
+    try {
+      await supabase.from('chat_messages').delete().eq('id', postId);
+    } catch (err) {
+      console.warn('Error eliminando post de comunidad:', err);
+    }
+  },
+
+  /**
    * Publica una Historia (24h) en Supabase y LocalStorage
    */
   async publishStory(ownerPin: string, ownerName: string, ownerAvatar: string, story: StoryItem): Promise<void> {

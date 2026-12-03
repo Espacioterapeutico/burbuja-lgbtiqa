@@ -40,6 +40,7 @@ interface CommunitiesTabProps {
   onAddContact?: (contact: Contact) => void;
   onOpenReport?: (contact: Contact) => void;
   onPublishPost?: (payload: MediaStudioPayload) => Promise<void> | void;
+  onDeletePost?: (postId: string, communityId: string) => void;
   onSharePostToStory?: (post: CommunityPost, community: Community) => void;
   contacts?: Contact[];
   onInviteContactToCommunity?: (contact: Contact, community: Community) => void;
@@ -68,6 +69,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
   onAddContact,
   onOpenReport,
   onPublishPost,
+  onDeletePost,
   onSharePostToStory,
   contacts = [],
   onInviteContactToCommunity,
@@ -99,6 +101,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
           onAddContact={onAddContact}
           onOpenReport={onOpenReport}
           onPublishPost={onPublishPost}
+          onDeletePost={onDeletePost}
           onSharePostToStory={onSharePostToStory}
           contacts={contacts}
           onInviteContactToCommunity={onInviteContactToCommunity}

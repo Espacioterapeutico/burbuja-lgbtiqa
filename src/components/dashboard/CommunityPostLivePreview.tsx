@@ -27,7 +27,11 @@ export const CommunityPostLivePreview: React.FC<CommunityPostLivePreviewProps> =
   const [videoTime, setVideoTime] = useState(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
-  const activePost = posts[0];
+  // Priorizar siempre la publicación más reciente de imagen o video para la previsualización
+  const activePost =
+    posts.find((p) => p.type === 'image' || p.type === 'video') ||
+    posts.find((p) => p.type === 'text') ||
+    posts[0];
 
   // Enforce 15-second preview loop
   useEffect(() => {

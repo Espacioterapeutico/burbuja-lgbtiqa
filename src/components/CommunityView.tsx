@@ -132,6 +132,50 @@ export const SingleBubbleIcon: React.FC<{ className?: string }> = ({ className =
   </svg>
 );
 
+const POST_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const EXPIRY_WARNING_THRESHOLD_MS = 3 * 24 * 60 * 60 * 1000;
+
+function getPostExpiryInfo(createdAt?: string): {
+  showWarning: boolean;
+  isUrgent: boolean;
+  shortLabel: string;
+  fullDateLabel: string;
+} | null {
+  if (!createdAt) return null;
+  const createdMs = new Date(createdAt).getTime();
+  if (!Number.isFinite(createdMs)) return null;
+
+  const expiresMs = createdMs + POST_TTL_MS;
+  const remainingMs = expiresMs - Date.now();
+  const expiresDate = new Date(expiresMs);
+  const fullDateLabel = expiresDate.toLocaleDateString('es-ES', {
+    day: 'numeric',
+    month: 'short'
+  });
+
+  if (remainingMs <= 0) {
+    return {
+      showWarning: true,
+      isUrgent: true,
+      shortLabel: '⏳ Esta burbuja desaparece muy pronto',
+      fullDateLabel
+    };
+  }
+
+  const showWarning = remainingMs <= EXPIRY_WARNING_THRESHOLD_MS;
+  const hoursLeft = Math.max(1, Math.ceil(remainingMs / (60 * 60 * 1000)));
+  const daysLeft = Math.ceil(remainingMs / (24 * 60 * 60 * 1000));
+  const isUrgent = remainingMs <= 24 * 60 * 60 * 1000;
+
+  const shortLabel = isUrgent
+    ? `⏳ Desaparece hoy (${expiresDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}) · quedan ${hoursLeft}h`
+    : daysLeft === 1
+    ? `🫧 Esta burbuja desaparece mañana (${fullDateLabel})`
+    : `🫧 Desaparece el ${fullDateLabel} (en ${daysLeft} días)`;
+
+  return { showWarning, isUrgent, shortLabel, fullDateLabel };
+}
+
 export const CommunityView: React.FC<CommunityViewProps> = ({
   selectedCommunity,
   posts,
@@ -1484,6 +1528,23 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
                 {/* OVERLAY INFERIOR: USUARIO, TÍTULO, DESCRIPCIÓN Y AUDIO (Limpio, sin tags algorítmicos públicos) */}
                 <div className="absolute bottom-4 left-4 right-18 z-20 text-white space-y-1.5 pointer-events-auto">
+                  {/* Aviso sutil cuando faltan 3 días o menos para que desaparezca la publicación (TTL 7 días) */}
+                  {(() => {
+                    const exp = getPostExpiryInfo(post.createdAt);
+                    if (!exp || !exp.showWarning) return null;
+                    return (
+                      <div
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold backdrop-blur-md border shadow-sm keep-white ${
+                          exp.isUrgent
+                            ? 'bg-rose-600/80 border-rose-300/60 text-white animate-pulse'
+                            : 'bg-amber-500/75 border-amber-200/60 text-white'
+                        }`}
+                      >
+                        <span>{exp.shortLabel}</span>
+                      </div>
+                    );
+                  })()}
+
                   {/* Nombre y Apellido del autor + PIN (Tocar para ver perfil) */}
                   <div 
                     onClick={() => handleOpenUserProfile(post.creatorName, post.creatorAvatar, 'Elle')}
@@ -2196,6 +2257,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 <span className="text-[10px] text-slate-500 dark:text-slate-400">Guardados</span>
               </div>
             </div>
+
+            {/* Vigencia efímera de 7 días */}
+            {(() => {
+              const exp = getPostExpiryInfo(selectedPostMetrics.createdAt);
+              if (!exp) return null;
+              return (
+                <div
+                  className={`px-3 py-2 rounded-2xl border text-[11px] font-bold flex items-center justify-between gap-2 ${
+                    exp.showWarning
+                      ? 'bg-amber-50 dark:bg-amber-950/35 border-amber-200 dark:border-amber-500/40 text-amber-800 dark:text-amber-300'
+                      : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <span>🫧 Vigencia (7 días)</span>
+                  <span>Desaparece el {exp.fullDateLabel}</span>
+                </div>
+              );
+            })()}
 
             {/* Control del autor para habilitar/deshabilitar compartir esta publicación */}
             {((selectedPostMetrics.creatorPin || '').toUpperCase().trim() === (currentUser.pin || '').toUpperCase().trim() ||

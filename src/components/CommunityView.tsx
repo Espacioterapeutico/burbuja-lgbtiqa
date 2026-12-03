@@ -512,10 +512,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         colors: ['#ec4899', '#f43f5e', '#a855f7']
       });
 
-      // Persistir like en Supabase
+      // Persistir like en Supabase (id explícito requerido por chat_messages)
+      const likeRowId = `plike-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       supabase
         .from('chat_messages')
         .insert({
+          id: likeRowId,
           community_id: `post_like_${postId}`,
           sender_name: currentUser.name,
           sender_avatar: currentUser.avatar || '/logo.svg',
@@ -834,11 +836,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       [activeCommentsPostId]: [...(prev[activeCommentsPostId] || []), newComment]
     }));
 
-    // Persistir comentario en Supabase
+    // Persistir comentario en Supabase (id explícito requerido por chat_messages)
     const myPin = (currentUser.pin || currentUser.id || '').toUpperCase().trim();
     supabase
       .from('chat_messages')
       .insert({
+        id: newComment.id,
         community_id: `post_comment_${activeCommentsPostId}`,
         sender_name: currentUser.name,
         sender_avatar: currentUser.avatar || '/logo.svg',
@@ -1341,8 +1344,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     </span>
                   </button>
 
-                  {/* 3.5 Botón de Compartir en mi Historia (24h) */}
-                  {onSharePostToStory && (
+                  {/* 3.5 Botón de Compartir en mi Historia (24h) — respeta permiso individual de reposteo */}
+                  {onSharePostToStory && post.allowRepost !== false && (
                     <button
                       type="button"
                       onClick={(e) => {

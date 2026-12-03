@@ -93,6 +93,7 @@ export interface StoryItem {
   musicTrack?: string;
   musicPreviewUrl?: string;
   isSensitive?: boolean;
+  allowRepost?: boolean;
   sharedFromCommunity?: {
     id: string;
     name: string;
@@ -194,6 +195,7 @@ export interface CommunityPost {
   overlayText?: string;
   overlayImageUrl?: string;
   isSensitive?: boolean;
+  allowRepost?: boolean;
   pollQuestion?: string;
   pollOptions?: { id: string; text: string; votes: number }[];
   createdAt?: string;

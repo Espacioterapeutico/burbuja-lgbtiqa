@@ -18,7 +18,9 @@ import {
   Bell,
   BellOff,
   Sticker,
-  Reply
+  Reply,
+  Pencil,
+  Plus
 } from 'lucide-react';
 import type { Contact, UserProfile, ChatMessage } from '../types';
 import { playVoiceNoteAudio, stopVoiceNoteAudio, playZumpSound, triggerZumpVibration } from '../utils/sound';
@@ -33,7 +35,7 @@ import { ContactProfileModal } from './ContactProfileModal';
 import { StickerMessageView } from './StickerMessageView';
 
 function parseReplyMessage(rawText: string): {
-  replyTo: { senderName: string; text: string; targetId?: string } | null;
+  replyTo: { senderName: string; text: string; targetId?: string; thumbUrl?: string } | null;
   body: string;
 } {
   if (!rawText || !rawText.startsWith('[REPLY:')) {
@@ -48,8 +50,9 @@ function parseReplyMessage(rawText: string): {
     const senderName = decodeURIComponent(parts[0]);
     const snippet = decodeURIComponent(parts[1]);
     const targetId = parts[2] ? decodeURIComponent(parts[2]) : undefined;
+    const thumbUrl = parts[3] ? decodeURIComponent(parts[3]) : undefined;
     const body = rawText.slice(endIdx + 1).trimStart();
-    return { replyTo: { senderName, text: snippet, targetId }, body };
+    return { replyTo: { senderName, text: snippet, targetId, thumbUrl }, body };
   } catch {
     return { replyTo: null, body: rawText };
   }
@@ -151,8 +154,9 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
 }) => {
   const [chatList, setChatList] = useState<ChatMessage[]>([]);
   const [inputMessage, setInputMessage] = useState('');
-  const [attachedPhoto, setAttachedPhoto] = useState<string | null>(null);
+  const [attachedPhotos, setAttachedPhotos] = useState<string[]>([]);
   const [isViewOnceSelected, setIsViewOnceSelected] = useState(false);
+  const [editingMsg, setEditingMsg] = useState<{ id: string; replyPrefix: string } | null>(null);
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
   const [voiceDuration, setVoiceDuration] = useState(0);
   const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
@@ -403,6 +407,47 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
               if (peerTypingTimerRef.current) window.clearTimeout(peerTypingTimerRef.current);
             }
           }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'chat_messages',
+          filter: `community_id=eq.${directChatId}`
+        },
+        (payload: any) => {
+          const m = payload.new;
+          if (!m?.id) return;
+          const cleanText = m.text?.startsWith('[VIEW_ONCE]') ? m.text.replace('[VIEW_ONCE]', '').trim() : m.text;
+          setChatList(prev => {
+            const updated = prev.map(x => (x.id === m.id ? { ...x, text: cleanText, isViewed: !!m.is_viewed } : x));
+            try {
+              localStorage.setItem(`burbuja_dm_${directChatId}`, JSON.stringify(updated));
+            } catch {}
+            return updated;
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'chat_messages',
+          filter: `community_id=eq.${directChatId}`
+        },
+        (payload: any) => {
+          const oldId = payload.old?.id;
+          if (!oldId) return;
+          setChatList(prev => {
+            const updated = prev.filter(x => x.id !== oldId);
+            try {
+              localStorage.setItem(`burbuja_dm_${directChatId}`, JSON.stringify(updated));
+            } catch {}
+            return updated;
+          });
         }
       )
       .on('broadcast', { event: 'chat_read' }, ({ payload }: any) => {
@@ -848,36 +893,111 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
     }]).then(() => {});
   };
 
-  // Enviar mensaje de texto o foto
+  // Eliminar un mensaje propio para ambos
+  const handleDeleteMessage = async (msgId: string) => {
+    if (!window.confirm('¿Eliminar este mensaje del chat?')) return;
+    setChatList(prev => {
+      const updated = prev.filter(m => m.id !== msgId);
+      try {
+        localStorage.setItem(`burbuja_dm_${directChatId}`, JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+    if (editingMsg?.id === msgId) {
+      setEditingMsg(null);
+      setInputMessage('');
+    }
+    try {
+      await supabase.from('chat_messages').delete().eq('id', msgId);
+    } catch (e) {
+      console.warn('Error eliminando mensaje en Supabase:', e);
+    }
+  };
+
+  // Enviar mensaje de texto, guardar edición o enviar hasta 10 fotos
   const handleSendMessage = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputMessage.trim() && !attachedPhoto) return;
+    if (!inputMessage.trim() && attachedPhotos.length === 0) return;
     emitTypingBroadcast(false);
 
+    // Si estamos editando un mensaje existente
+    if (editingMsg) {
+      const trimmed = inputMessage.trim();
+      if (!trimmed) return;
+      const bodyWithTag = trimmed.endsWith('(editado)') ? trimmed : `${trimmed} (editado)`;
+      const updatedFullText = editingMsg.replyPrefix ? `${editingMsg.replyPrefix} ${bodyWithTag}` : bodyWithTag;
+      const targetId = editingMsg.id;
+
+      setChatList(prev => {
+        const updated = prev.map(m => (m.id === targetId ? { ...m, text: updatedFullText } : m));
+        try {
+          localStorage.setItem(`burbuja_dm_${directChatId}`, JSON.stringify(updated));
+        } catch {}
+        return updated;
+      });
+      setEditingMsg(null);
+      setInputMessage('');
+
+      supabase
+        .from('chat_messages')
+        .update({ text: updatedFullText })
+        .eq('id', targetId)
+        .then(({ error }) => {
+          if (error) console.warn('Error editando mensaje en Supabase:', error.message);
+        });
+      return;
+    }
+
     const isSendingAsAdmin = isAdmin && (currentUser.pin === SUPERADMIN_PIN || currentUser.name.includes('Fundador'));
-    const isEphemeral = isViewOnceSelected && !!attachedPhoto;
+    const photosToSend = attachedPhotos.slice(0, 10);
+    const captionText = inputMessage.trim();
+    const replyMeta = replyingTo
+      ? `[REPLY:${encodeURIComponent(replyingTo.senderName)}|${encodeURIComponent(replyingTo.text.slice(0, 100))}|${encodeURIComponent(replyingTo.id)}]`
+      : '';
 
-    const rawBodyText = inputMessage.trim() || (isEphemeral ? '① Foto para ver una sola vez' : attachedPhoto ? '📷 Foto enviada' : '');
-    const finalText = replyingTo
-      ? `[REPLY:${encodeURIComponent(replyingTo.senderName)}|${encodeURIComponent(replyingTo.text.slice(0, 100))}|${encodeURIComponent(replyingTo.id)}] ${rawBodyText}`
-      : rawBodyText;
+    const newMessages: ChatMessage[] = [];
+    const baseTs = Date.now();
+    const timeLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-    const newMsg: ChatMessage = {
-      id: `dm-msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      communityId: directChatId,
-      senderName: isSendingAsAdmin ? 'Burbuja LGBTIQ' : currentUser.name,
-      senderAvatar: isSendingAsAdmin ? '/logo.svg' : currentUser.avatar,
-      senderPronouns: isSendingAsAdmin ? 'Oficial' : currentUser.pronouns,
-      text: finalText,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      imageUrl: attachedPhoto || undefined,
-      isViewOnce: isEphemeral,
-      deliveryStatus: 'sending'
-    };
+    if (photosToSend.length > 0) {
+      photosToSend.forEach((photoDataUrl, idx) => {
+        const isEphemeral = isViewOnceSelected;
+        const bodyForThis =
+          idx === 0 && captionText
+            ? captionText
+            : isEphemeral
+            ? '① Foto para ver una sola vez'
+            : '📷 Foto enviada';
+        const finalText = idx === 0 && replyMeta ? `${replyMeta} ${bodyForThis}` : bodyForThis;
+        newMessages.push({
+          id: `dm-msg-${baseTs + idx}-${Math.random().toString(36).slice(2, 6)}`,
+          communityId: directChatId,
+          senderName: isSendingAsAdmin ? 'Burbuja LGBTIQ' : currentUser.name,
+          senderAvatar: isSendingAsAdmin ? '/logo.svg' : currentUser.avatar,
+          senderPronouns: isSendingAsAdmin ? 'Oficial' : currentUser.pronouns,
+          text: finalText,
+          timestamp: timeLabel,
+          imageUrl: photoDataUrl,
+          isViewOnce: isEphemeral,
+          deliveryStatus: 'sending'
+        });
+      });
+    } else {
+      const finalText = replyMeta ? `${replyMeta} ${captionText}` : captionText;
+      newMessages.push({
+        id: `dm-msg-${baseTs}-${Math.random().toString(36).slice(2, 6)}`,
+        communityId: directChatId,
+        senderName: isSendingAsAdmin ? 'Burbuja LGBTIQ' : currentUser.name,
+        senderAvatar: isSendingAsAdmin ? '/logo.svg' : currentUser.avatar,
+        senderPronouns: isSendingAsAdmin ? 'Oficial' : currentUser.pronouns,
+        text: finalText,
+        timestamp: timeLabel,
+        deliveryStatus: 'sending'
+      });
+    }
 
-    // Agregar con estado 'sending' (reloj)
     setChatList(prev => {
-      const updated = [...prev, newMsg];
+      const updated = [...prev, ...newMessages];
       try {
         localStorage.setItem(`burbuja_dm_${directChatId}`, JSON.stringify(updated));
       } catch {}
@@ -885,47 +1005,67 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
     });
 
     setInputMessage('');
-    setAttachedPhoto(null);
+    setAttachedPhotos([]);
     setIsViewOnceSelected(false);
     setReplyingTo(null);
 
-    // Guardar en Supabase (solo columnas que existen en la tabla) y actualizar a estado 'sent' (check)
-    const dbPayload: any = {
-      id: newMsg.id,
-      community_id: directChatId,
-      sender_name: newMsg.senderName,
-      sender_avatar: newMsg.senderAvatar,
-      sender_pronouns: newMsg.senderPronouns,
-      text: newMsg.isViewOnce ? `[VIEW_ONCE] ${newMsg.text}` : newMsg.text,
-      image_url: newMsg.isViewOnce && newMsg.imageUrl ? `view_once:${newMsg.imageUrl}` : (newMsg.imageUrl || null)
-    };
+    // Guardar cada mensaje en Supabase
+    newMessages.forEach((newMsg) => {
+      const dbPayload: any = {
+        id: newMsg.id,
+        community_id: directChatId,
+        sender_name: newMsg.senderName,
+        sender_avatar: newMsg.senderAvatar,
+        sender_pronouns: newMsg.senderPronouns,
+        text: newMsg.isViewOnce ? `[VIEW_ONCE] ${newMsg.text}` : newMsg.text,
+        image_url: newMsg.isViewOnce && newMsg.imageUrl ? `view_once:${newMsg.imageUrl}` : (newMsg.imageUrl || null)
+      };
 
-    supabase
-      .from('chat_messages')
-      .insert([dbPayload])
-      .then(({ error }) => {
-        if (error) {
-          console.error('Error enviando mensaje a Supabase:', error);
-          setChatList(prev =>
-            prev.map(m => (m.id === newMsg.id ? { ...m, deliveryStatus: 'failed' } : m))
-          );
-        } else {
-          setChatList(prev =>
-            prev.map(m => (m.id === newMsg.id ? { ...m, deliveryStatus: 'sent' } : m))
-          );
-        }
-      });
+      supabase
+        .from('chat_messages')
+        .insert([dbPayload])
+        .then(({ error }) => {
+          if (error) {
+            console.error('Error enviando mensaje a Supabase:', error);
+            setChatList(prev =>
+              prev.map(m => (m.id === newMsg.id ? { ...m, deliveryStatus: 'failed' } : m))
+            );
+          } else {
+            setChatList(prev =>
+              prev.map(m => (m.id === newMsg.id ? { ...m, deliveryStatus: 'sent' } : m))
+            );
+          }
+        });
+    });
   };
 
-  const handleCapturePhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleCapturePhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      setAttachedPhoto(event.target?.result as string);
-    };
-    reader.readAsDataURL(file);
+    const remaining = Math.max(0, 10 - attachedPhotos.length);
+    if (remaining === 0) {
+      window.alert('Puedes enviar hasta 10 imágenes a la vez.');
+      return;
+    }
+
+    const selected = files.slice(0, remaining);
+    if (files.length > remaining) {
+      window.alert(`Se seleccionaron ${remaining} imágenes (máximo 10 a la vez).`);
+    }
+
+    const readAsDataUrl = (file: File) =>
+      new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (event) => resolve((event.target?.result as string) || '');
+        reader.readAsDataURL(file);
+      });
+
+    const dataUrls = (await Promise.all(selected.map(readAsDataUrl))).filter(Boolean);
+    if (dataUrls.length > 0) {
+      setAttachedPhotos(prev => [...prev, ...dataUrls].slice(0, 10));
+    }
   };
 
   // Abrir foto de 1 sola vez
@@ -1268,21 +1408,51 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
               )}
 
               {isMe && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReplyingTo({
-                      id: msg.id,
-                      senderName: 'Tú',
-                      text: replyPreviewText
-                    });
-                    textareaRef.current?.focus();
-                  }}
-                  title="Responder este mensaje"
-                  className="p-1.5 rounded-full text-slate-400 hover:text-pink-500 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0 mb-1"
-                >
-                  <Reply className="w-3.5 h-3.5" />
-                </button>
+                <div className="flex items-center gap-0.5 shrink-0 mb-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingMsg(null);
+                      setReplyingTo({
+                        id: msg.id,
+                        senderName: 'Tú',
+                        text: replyPreviewText
+                      });
+                      textareaRef.current?.focus();
+                    }}
+                    title="Responder este mensaje"
+                    className="p-1 rounded-full text-slate-400 hover:text-pink-500 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  >
+                    <Reply className="w-3.5 h-3.5" />
+                  </button>
+                  {!msg.audioUrl && !msg.imageUrl && !msg.isZump && !isViewOnceMsg && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReplyingTo(null);
+                        const raw = msg.text || '';
+                        const endBracket = raw.startsWith('[REPLY:') ? raw.indexOf(']') : -1;
+                        const prefix = endBracket !== -1 ? raw.slice(0, endBracket + 1) : '';
+                        const cleanBody = (parsedReply.body || '').replace(/\s*\(editado\)$/, '');
+                        setEditingMsg({ id: msg.id, replyPrefix: prefix });
+                        setInputMessage(cleanBody);
+                        textareaRef.current?.focus();
+                      }}
+                      title="Editar mensaje"
+                      className="p-1 rounded-full text-slate-400 hover:text-cyan-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                    >
+                      <Pencil className="w-3 h-3" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteMessage(msg.id)}
+                    title="Eliminar mensaje"
+                    className="p-1 rounded-full text-slate-400 hover:text-rose-500 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
               )}
 
               <div
@@ -1299,7 +1469,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
                     : ''
                 }`}
               >
-                {/* Cita de mensaje respondido estilo WhatsApp (toca para saltar al mensaje original) */}
+                {/* Cita de mensaje respondido o historia con miniatura estilo WhatsApp */}
                 {parsedReply.replyTo && (
                   <button
                     type="button"
@@ -1310,17 +1480,26 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
                         parsedReply.replyTo?.text
                       )
                     }
-                    className={`w-full text-left mb-2 px-2.5 py-1.5 rounded-xl border-l-3 text-[11px] cursor-pointer active:scale-[0.99] transition-transform ${
+                    className={`w-full text-left mb-2 px-2.5 py-1.5 rounded-xl border-l-3 text-[11px] flex items-center justify-between gap-2 cursor-pointer active:scale-[0.99] transition-transform ${
                       isMe
                         ? 'bg-black/20 hover:bg-black/30 border-white/80 text-white/95'
                         : 'bg-pink-500/10 hover:bg-pink-500/20 border-pink-500 text-slate-600 dark:text-slate-300'
                     }`}
                     title="Tocar para ver el mensaje original"
                   >
-                    <p className={`text-[10px] font-black truncate ${isMe ? 'text-pink-100' : 'text-pink-600 dark:text-pink-400'}`}>
-                      {parsedReply.replyTo.senderName}
-                    </p>
-                    <p className="truncate opacity-90">{parsedReply.replyTo.text}</p>
+                    <div className="min-w-0 flex-1">
+                      <p className={`text-[10px] font-black truncate ${isMe ? 'text-pink-100' : 'text-pink-600 dark:text-pink-400'}`}>
+                        {parsedReply.replyTo.senderName}
+                      </p>
+                      <p className="truncate opacity-90">{parsedReply.replyTo.text}</p>
+                    </div>
+                    {parsedReply.replyTo.thumbUrl && (
+                      <img
+                        src={parsedReply.replyTo.thumbUrl}
+                        alt="Historia"
+                        className="w-10 h-12 rounded-lg object-cover shrink-0 border border-white/30 shadow-sm"
+                      />
+                    )}
                   </button>
                 )}
                 {/* 1. Archivo Multimedia "Ver una sola vez" */}
@@ -1466,17 +1645,18 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Preview de foto adjunta antes de enviar con opción "Ver una sola vez" */}
-      {attachedPhoto && (
-        <div className="px-4 py-2 bg-slate-900 border-t border-slate-800 flex items-center justify-between animate-in fade-in">
-          <div className="flex items-center gap-2.5">
-            <img src={attachedPhoto} alt="Adjunto" className="w-10 h-10 object-cover rounded-lg border border-pink-500 shadow" />
-            <div>
-              <span className="text-xs font-bold text-slate-200 block">Foto adjunta</span>
+      {/* Preview de hasta 10 fotos adjuntas antes de enviar con opción "Ver una sola vez" */}
+      {attachedPhotos.length > 0 && (
+        <div className="px-3 py-2 bg-slate-900 border-t border-slate-800 space-y-2 animate-in fade-in">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-slate-200">
+                {attachedPhotos.length === 1 ? '1 foto adjunta' : `${attachedPhotos.length}/10 fotos`}
+              </span>
               <button
                 type="button"
                 onClick={() => setIsViewOnceSelected(prev => !prev)}
-                className={`inline-flex items-center gap-1.5 mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-black border transition-all cursor-pointer ${
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black border transition-all cursor-pointer ${
                   isViewOnceSelected
                     ? 'bg-pink-600 text-white border-pink-400 shadow-md ring-1 ring-pink-400'
                     : 'bg-slate-800 text-slate-300 border-slate-700 hover:text-white'
@@ -1486,20 +1666,74 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
                 <span className="w-3.5 h-3.5 rounded-full border border-current flex items-center justify-center text-[9px] font-black">
                   1
                 </span>
-                <span>{isViewOnceSelected ? '① Ver 1 sola vez ACTIVO' : 'Activar ver 1 sola vez'}</span>
+                <span>{isViewOnceSelected ? '① Ver 1 vez ACTIVO' : 'Ver 1 sola vez'}</span>
               </button>
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                setAttachedPhotos([]);
+                setIsViewOnceSelected(false);
+              }}
+              className="p-1 text-slate-400 hover:text-white bg-slate-800 rounded-full cursor-pointer"
+              title="Quitar todas"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+            {attachedPhotos.map((photoUrl, idx) => (
+              <div key={idx} className="relative w-14 h-14 shrink-0">
+                <img
+                  src={photoUrl}
+                  alt={`Adjunto ${idx + 1}`}
+                  className="w-14 h-14 object-cover rounded-xl border border-pink-500/70 shadow"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAttachedPhotos(prev => prev.filter((_, i) => i !== idx))
+                  }
+                  className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-slate-950/90 border border-slate-600 text-white flex items-center justify-center cursor-pointer"
+                  title="Quitar foto"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            ))}
+            {attachedPhotos.length < 10 && (
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                className="w-14 h-14 rounded-xl border-2 border-dashed border-slate-700 hover:border-pink-500 bg-slate-950/70 text-slate-300 flex flex-col items-center justify-center gap-0.5 shrink-0 cursor-pointer"
+                title="Agregar más fotos (máx. 10)"
+              >
+                <Plus className="w-4 h-4 text-pink-400" />
+                <span className="text-[9px] font-bold">{attachedPhotos.length}/10</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Barra de edición de mensaje */}
+      {editingMsg && (
+        <div className="px-3 py-2 bg-cyan-950/70 border-t border-cyan-500/40 flex items-center justify-between gap-2 animate-in fade-in duration-150">
+          <div className="flex items-center gap-2 min-w-0">
+            <Pencil className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+            <span className="text-xs font-bold text-cyan-200 truncate">Editando mensaje...</span>
           </div>
           <button
             type="button"
             onClick={() => {
-              setAttachedPhoto(null);
-              setIsViewOnceSelected(false);
+              setEditingMsg(null);
+              setInputMessage('');
             }}
-            className="p-1.5 text-slate-400 hover:text-white bg-slate-800 rounded-full"
-            title="Quitar foto"
+            className="p-1 rounded-full text-cyan-300 hover:text-white cursor-pointer"
+            title="Cancelar edición"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
@@ -1560,6 +1794,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
           ref={photoInputRef}
           type="file"
           accept="image/*"
+          multiple
           className="hidden"
           onChange={handleCapturePhoto}
         />
@@ -1651,7 +1886,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && window.innerWidth >= 640) {
                   e.preventDefault();
-                  if (inputMessage.trim() || attachedPhoto) {
+                  if (inputMessage.trim() || attachedPhotos.length > 0) {
                     handleSendMessage(e as unknown as React.FormEvent);
                   }
                 }
@@ -1662,9 +1897,9 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
             {/* Botón Enviar */}
             <button
               type="submit"
-              disabled={!inputMessage.trim() && !attachedPhoto}
+              disabled={!inputMessage.trim() && attachedPhotos.length === 0}
               className="p-2 sm:p-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 disabled:opacity-40 text-white transition-transform active:scale-95 shadow shrink-0"
-              title="Enviar mensaje"
+              title={editingMsg ? 'Guardar cambios' : 'Enviar mensaje'}
             >
               <Send className="w-4 h-4" />
             </button>

@@ -1582,6 +1582,7 @@ export function App() {
       overlayText: payload.overlayText,
       overlayImageUrl: payload.overlayImageUrl,
       isSensitive: payload.isSensitive,
+      allowRepost: payload.allowRepost !== false,
       pollQuestion: payload.pollQuestion,
       pollOptions: payload.pollOptions,
       createdAt: new Date().toISOString()
@@ -2034,6 +2035,7 @@ export function App() {
       musicTrack: payload.musicTrack,
       musicPreviewUrl: payload.musicPreviewUrl,
       isSensitive: payload.isSensitive,
+      allowRepost: payload.allowRepost !== false,
       timestamp: 'Justo ahora',
       createdAt: new Date().toISOString(),
       reactions: []

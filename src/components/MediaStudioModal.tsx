@@ -62,6 +62,7 @@ export interface MediaStudioPayload {
   musicTrack?: string;
   musicPreviewUrl?: string;
   isSensitive?: boolean;
+  allowRepost?: boolean;
   pollQuestion?: string;
   pollOptions?: { id: string; text: string; votes: number }[];
   isOfficialStory?: boolean;
@@ -146,6 +147,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
   const [postTitle, setPostTitle] = useState('');
   const [caption, setCaption] = useState('');
   const [isSensitive, setIsSensitive] = useState(false);
+  const [allowRepost, setAllowRepost] = useState(true);
   const [isOfficialStory, setIsOfficialStory] = useState(defaultIsOfficial);
   const [isPublishing, setIsPublishing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -262,6 +264,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
       setStep('edit');
       setMode(initialMode);
       setActiveTool('none');
+      setAllowRepost(true);
       setIsOfficialStory(defaultIsOfficial);
       setErrorMsg(null);
     } else {
@@ -922,6 +925,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
           musicTrack: selectedMusicTrack || undefined,
           musicPreviewUrl: finalMusicUrl,
           isSensitive,
+          allowRepost,
           isOfficialStory
         });
       } else if (mode === 'video') {
@@ -951,6 +955,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
           musicTrack: selectedMusicTrack || undefined,
           musicPreviewUrl: finalMusicUrl,
           isSensitive,
+          allowRepost,
           isOfficialStory
         });
       } else if (mode === 'audio') {
@@ -973,6 +978,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
           title: postTitle.trim() || undefined,
           content: caption.trim() || 'Nota de voz en Burbuja 🎙️',
           postBg: audioBg,
+          allowRepost,
           isOfficialStory
         });
       } else if (mode === 'text') {
@@ -989,6 +995,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
           textColor,
           textFont,
           textFrame,
+          allowRepost,
           isOfficialStory
         });
       } else if (mode === 'poll') {
@@ -1004,7 +1011,8 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
           content: caption.trim() || pollQuestion.trim(),
           pollQuestion: pollQuestion.trim(),
           pollOptions: cleanOpts.map((text, idx) => ({ id: `opt-${idx}`, text, votes: 0 })),
-          postBg: pollBg
+          postBg: pollBg,
+          allowRepost
         });
       }
 
@@ -2275,6 +2283,27 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                 />
               </label>
             )}
+
+            {/* Permiso individual para permitir o bloquear reposteo */}
+            <label className="flex items-center justify-between p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 cursor-pointer shadow-sm">
+              <div className="flex items-center gap-2.5">
+                <Sparkles className="w-4 h-4 text-pink-500 shrink-0" />
+                <div>
+                  <p className="text-xs font-bold text-slate-900 dark:text-white">Permitir repostear</p>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                    {allowRepost
+                      ? 'Otras personas podrán compartir esta publicación en sus historias'
+                      : 'Bloqueado: nadie podrá repostear esta publicación'}
+                  </p>
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={allowRepost}
+                onChange={(e) => setAllowRepost(e.target.checked)}
+                className="w-4 h-4 accent-pink-500"
+              />
+            </label>
 
             {target === 'story' && isAdmin && (
               <label className="flex items-center justify-between p-3.5 rounded-2xl bg-pink-50 dark:bg-pink-950/40 border border-pink-200 dark:border-pink-500/40 cursor-pointer">

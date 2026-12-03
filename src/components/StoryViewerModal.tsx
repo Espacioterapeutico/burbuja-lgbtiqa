@@ -242,9 +242,11 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
       (currentUser?.name || '').includes('Fundador');
     const myPin = isMeFounder ? SUPERADMIN_PIN : myRawPin;
 
+    const reactRowId = `sreact-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     supabase
       .from('chat_messages')
       .insert({
+        id: reactRowId,
         community_id: `story_react_${currentStory.id}`,
         sender_name: reactorName,
         sender_avatar: reactorAvatar,
@@ -255,7 +257,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
         if (error) console.warn('Error guardando reacción de historia:', error.message);
       });
 
-    // 2. Enviar la reacción al chat privado con esa persona (estilo WhatsApp)
+    // 2. Enviar la reacción al chat privado con esa persona (estilo WhatsApp con miniatura)
     const isOfficialContact =
       contact.id === 'superadmin-root' ||
       contact.id === 'burbuja-oficial' ||
@@ -274,11 +276,15 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
         : storyType === 'text'
         ? '✨ Historia de texto'
         : '📷 Foto de historia';
-      const dmText = `[REPLY:${encodeURIComponent(`Historia de ${contact.name}`)}|${encodeURIComponent(storySnippet)}] Reaccionó a tu historia con ${emoji}`;
+      const storyThumbUrl =
+        storyType === 'image' && currentStory.mediaUrl ? currentStory.mediaUrl : '';
+      const dmText = `[REPLY:${encodeURIComponent(`Historia de ${contact.name}`)}|${encodeURIComponent(storySnippet)}||${encodeURIComponent(storyThumbUrl)}] Reaccionó a tu historia con ${emoji}`;
+      const dmRowId = `dm-sreact-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
       supabase
         .from('chat_messages')
         .insert({
+          id: dmRowId,
           community_id: directChatId,
           sender_name: isMeFounder ? 'Burbuja LGBTIQ' : reactorName,
           sender_avatar: isMeFounder ? '/logo.svg' : reactorAvatar,

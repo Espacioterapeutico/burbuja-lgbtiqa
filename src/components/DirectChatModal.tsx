@@ -262,7 +262,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
       }
     } catch {}
 
-    // 2. Función reutilizable para sincronizar historial real desde Supabase
+    // 2. Función reutilizable para sincronizar historial real desde Supabase (últimos 60 mensajes, súper rápido)
     const fetchLatestFromSupabase = () => {
       if (isClearingChatRef.current) return;
       const fetchStartedAt = Date.now();
@@ -272,16 +272,20 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
         .from('chat_messages')
         .select('*')
         .eq('community_id', directChatId)
-        .order('created_at', { ascending: true })
+        .order('created_at', { ascending: false })
+        .limit(60)
         .then(({ data, error }) => {
           // Descartar respuestas obsoletas si el usuario vació el chat mientras el request estaba en vuelo
           if (isClearingChatRef.current || clearedAtMsRef.current > fetchStartedAt || clearedAtMsRef.current !== clearedAtSnapshot) {
             return;
           }
           if (!error && data) {
-            const visibleRows = clearedAtSnapshot > 0
-              ? data.filter((m: any) => !m.created_at || new Date(m.created_at).getTime() > clearedAtSnapshot)
-              : data;
+            const chronological = [...data].reverse();
+            // Margen de 15s contra desfase de reloj entre móvil y servidor Supabase
+            const safeClearCutoff = clearedAtSnapshot > 0 ? clearedAtSnapshot - 15000 : 0;
+            const visibleRows = safeClearCutoff > 0
+              ? chronological.filter((m: any) => !m.created_at || new Date(m.created_at).getTime() > safeClearCutoff)
+              : chronological;
 
             const mapped: ChatMessage[] = visibleRows.map((m: any) => {
               const isIncomingZump = !!m.is_zump || m.text === '⚡ ¡ZUMBIDO!';
@@ -306,19 +310,26 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
                 imageUrl: cleanImageUrl
               };
             });
-            setChatList(mapped);
-            try {
-              if (mapped.length > 0) {
-                localStorage.setItem(`burbuja_dm_${directChatId}`, JSON.stringify(mapped));
-              } else {
-                localStorage.removeItem(`burbuja_dm_${directChatId}`);
-              }
-              const cleanMyPin = currentUser.pin.toUpperCase().trim();
-              const stored = localStorage.getItem(`burbuja_dm_last_read_${cleanMyPin}`);
-              const lastReadMap = stored ? JSON.parse(stored) : {};
-              lastReadMap[theirPin] = new Date().toISOString();
-              localStorage.setItem(`burbuja_dm_last_read_${cleanMyPin}`, JSON.stringify(lastReadMap));
-            } catch {}
+
+            // Preservar cualquier mensaje local aún en estado 'sending' para que jamás desaparezca al enviar
+            setChatList(prev => {
+              const dbIds = new Set(mapped.map(x => x.id));
+              const pendingLocal = prev.filter(x => x.deliveryStatus === 'sending' && !dbIds.has(x.id));
+              const merged = [...mapped, ...pendingLocal];
+              try {
+                if (merged.length > 0) {
+                  localStorage.setItem(`burbuja_dm_${directChatId}`, JSON.stringify(merged));
+                } else {
+                  localStorage.removeItem(`burbuja_dm_${directChatId}`);
+                }
+                const cleanMyPin = currentUser.pin.toUpperCase().trim();
+                const stored = localStorage.getItem(`burbuja_dm_last_read_${cleanMyPin}`);
+                const lastReadMap = stored ? JSON.parse(stored) : {};
+                lastReadMap[theirPin] = new Date().toISOString();
+                localStorage.setItem(`burbuja_dm_last_read_${cleanMyPin}`, JSON.stringify(lastReadMap));
+              } catch {}
+              return merged;
+            });
           }
         });
     };
@@ -717,6 +728,14 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
     }
 
     const mimeType = recorder.mimeType || 'audio/webm';
+    // Al enviar un mensaje nuevo, limpiar cualquier marca antigua de "Vaciar chat" para evitar desfases de reloj
+    if (clearedAtMsRef.current > 0) {
+      clearedAtMsRef.current = 0;
+      try {
+        localStorage.removeItem(`burbuja_dm_cleared_${directChatId}`);
+      } catch {}
+    }
+
     const isSendingAsAdmin = isAdmin && (currentUser.pin === SUPERADMIN_PIN || currentUser.name.includes('Fundador'));
 
     recorder.onstop = async () => {
@@ -793,6 +812,14 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
   // Enviar Sticker (imagen o video 3-5s con/sin audio, alojado localmente por ID en IndexedDB)
   const handleSendSticker = async (sticker: LocalSticker) => {
     setIsStickerPickerOpen(false);
+    // Al enviar un mensaje nuevo, limpiar cualquier marca antigua de "Vaciar chat" para evitar desfases de reloj
+    if (clearedAtMsRef.current > 0) {
+      clearedAtMsRef.current = 0;
+      try {
+        localStorage.removeItem(`burbuja_dm_cleared_${directChatId}`);
+      } catch {}
+    }
+
     const isSendingAsAdmin = isAdmin && (currentUser.pin === SUPERADMIN_PIN || currentUser.name.includes('Fundador'));
 
     const tempId = `dm-stk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -859,6 +886,14 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
     playZumpSound();
     setIsZumping(true);
     setTimeout(() => setIsZumping(false), 700);
+
+    // Al enviar un mensaje nuevo, limpiar cualquier marca antigua de "Vaciar chat" para evitar desfases de reloj
+    if (clearedAtMsRef.current > 0) {
+      clearedAtMsRef.current = 0;
+      try {
+        localStorage.removeItem(`burbuja_dm_cleared_${directChatId}`);
+      } catch {}
+    }
 
     const isSendingAsAdmin = isAdmin && (currentUser.pin === SUPERADMIN_PIN || currentUser.name.includes('Fundador'));
 
@@ -946,6 +981,14 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
           if (error) console.warn('Error editando mensaje en Supabase:', error.message);
         });
       return;
+    }
+
+    // Al enviar un mensaje nuevo, limpiar cualquier marca antigua de "Vaciar chat" para evitar desfases de reloj
+    if (clearedAtMsRef.current > 0) {
+      clearedAtMsRef.current = 0;
+      try {
+        localStorage.removeItem(`burbuja_dm_cleared_${directChatId}`);
+      } catch {}
     }
 
     const isSendingAsAdmin = isAdmin && (currentUser.pin === SUPERADMIN_PIN || currentUser.name.includes('Fundador'));
@@ -1055,14 +1098,21 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
       window.alert(`Se seleccionaron ${remaining} imágenes (máximo 10 a la vez).`);
     }
 
-    const readAsDataUrl = (file: File) =>
-      new Promise<string>((resolve) => {
+    const uploadOrReadPhoto = async (file: File): Promise<string> => {
+      try {
+        const res = await storageService.uploadMedia(file, 'communities');
+        if (res?.url) return res.url;
+      } catch {
+        // fallback a DataURL solo si Storage falla
+      }
+      return new Promise<string>((resolve) => {
         const reader = new FileReader();
         reader.onload = (event) => resolve((event.target?.result as string) || '');
         reader.readAsDataURL(file);
       });
+    };
 
-    const dataUrls = (await Promise.all(selected.map(readAsDataUrl))).filter(Boolean);
+    const dataUrls = (await Promise.all(selected.map(uploadOrReadPhoto))).filter(Boolean);
     if (dataUrls.length > 0) {
       setAttachedPhotos(prev => [...prev, ...dataUrls].slice(0, 10));
     }

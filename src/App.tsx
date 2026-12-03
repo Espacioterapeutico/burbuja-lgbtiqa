@@ -1245,6 +1245,35 @@ export function App() {
           if (m && m.community_id && m.community_id.startsWith('dm_')) {
             const cid = m.community_id.toUpperCase();
             if (cid.includes(cleanMyPin) || cid.includes(unhyphenMyPin)) {
+              // Pre-guardar en caché local del chat para que al abrirlo el mensaje salga en 0ms
+              try {
+                const dmKey = `burbuja_dm_${m.community_id}`;
+                const existingRaw = localStorage.getItem(dmKey);
+                const existingList: ChatMessage[] = existingRaw ? JSON.parse(existingRaw) : [];
+                if (!existingList.some((x) => x.id === m.id)) {
+                  const isViewOnce = !!m.is_view_once || (m.image_url && m.image_url.startsWith('view_once:')) || (m.text && m.text.startsWith('[VIEW_ONCE]'));
+                  const cleanImageUrl = m.image_url?.startsWith('view_once:') ? m.image_url.replace('view_once:', '') : m.image_url;
+                  const cleanText = m.text?.startsWith('[VIEW_ONCE]') ? m.text.replace('[VIEW_ONCE]', '').trim() : m.text;
+                  existingList.push({
+                    id: m.id,
+                    communityId: m.community_id,
+                    senderName: m.sender_name,
+                    senderAvatar: m.sender_avatar || '/logo.svg',
+                    senderPronouns: m.sender_pronouns || '',
+                    text: cleanText,
+                    isZump: !!m.is_zump || m.text === '⚡ ¡ZUMBIDO!',
+                    isViewOnce,
+                    isViewed: !!m.is_viewed,
+                    deliveryStatus: 'delivered',
+                    timestamp: m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Ahora',
+                    audioUrl: m.audio_url,
+                    audioDurationSeconds: m.audio_duration_seconds,
+                    imageUrl: cleanImageUrl
+                  });
+                  localStorage.setItem(dmKey, JSON.stringify(existingList.slice(-60)));
+                }
+              } catch {}
+
               const isSentByMe = m.sender_name === currentUser.name || (authService.isSuperadmin(currentUser) && m.sender_name === 'Burbuja LGBTIQ');
               if (!isSentByMe) {
                 const isIncomingZump = !!m.is_zump || m.text === '⚡ ¡ZUMBIDO!';
@@ -1491,6 +1520,152 @@ export function App() {
       setActivityNotifications([]);
     }
   }, [currentUser?.pin]);
+
+  // Hidratar la campanita desde Supabase (likes, comentarios en mis posts, reacciones a mis historias, solicitudes e invitaciones)
+  useEffect(() => {
+    if (!isLoggedIn || !currentUser?.pin || currentUser.id === 'guest') return;
+    let cancelled = false;
+    const cleanMyPin = currentUser.pin.toUpperCase().trim();
+    const readKey = `burbuja_activity_read_${cleanMyPin}`;
+    const clearedKey = `burbuja_activity_cleared_${cleanMyPin}`;
+
+    let readIds = new Set<string>();
+    let clearedBeforeMs = 0;
+    try {
+      const rawRead = localStorage.getItem(readKey);
+      if (rawRead) readIds = new Set(JSON.parse(rawRead));
+      clearedBeforeMs = Number(localStorage.getItem(clearedKey) || '0') || 0;
+    } catch {}
+
+    const myPostIds = posts
+      .filter((p) => String(p.creatorPin || '').toUpperCase().trim() === cleanMyPin)
+      .map((p) => p.id);
+    const myStoryIds = myStories.map((s) => s.id);
+
+    const channelsToQuery = [
+      ...myPostIds.map((id) => `post_like_${id}`),
+      ...myPostIds.map((id) => `post_comment_${id}`),
+      ...myStoryIds.map((id) => `story_react_${id}`)
+    ];
+
+    const buildFromPending = (): ActivityNotification[] => {
+      const items: ActivityNotification[] = [];
+      bubbleRequests.forEach((req) => {
+        items.push({
+          id: `req-${req.id}`,
+          kind: 'request',
+          title: 'Nueva solicitud de conexión 🫧',
+          message: `${req.fromUserName} (${req.fromUserPin}) quiere conectar contigo.`,
+          avatar: req.fromUserAvatar || '/logo.svg',
+          timestamp: req.timestamp || 'Pendiente',
+          read: readIds.has(`req-${req.id}`)
+        });
+      });
+      communityInvites.forEach((inv) => {
+        items.push({
+          id: `inv-${inv.id}`,
+          kind: 'invite',
+          title: 'Invitación a comunidad 🫧',
+          message: `${inv.fromUserName} te invitó a "${inv.communityName}".`,
+          avatar: inv.fromUserAvatar || '/logo.svg',
+          timestamp: inv.timestamp || 'Pendiente',
+          read: readIds.has(`inv-${inv.id}`)
+        });
+      });
+      return items;
+    };
+
+    const mergeAndSave = (fetchedItems: ActivityNotification[]) => {
+      if (cancelled) return;
+      setActivityNotifications((prev) => {
+        const byId = new Map<string, ActivityNotification>();
+        fetchedItems.forEach((item) => byId.set(item.id, item));
+        prev.forEach((item) => {
+          if (!byId.has(item.id)) {
+            byId.set(item.id, { ...item, read: item.read || readIds.has(item.id) });
+          } else if (item.read) {
+            byId.set(item.id, { ...byId.get(item.id)!, read: true });
+          }
+        });
+        const merged = Array.from(byId.values()).slice(0, 40);
+        try {
+          localStorage.setItem(`burbuja_activity_${cleanMyPin}`, JSON.stringify(merged));
+        } catch {}
+        return merged;
+      });
+    };
+
+    const pendingItems = buildFromPending();
+    if (channelsToQuery.length === 0) {
+      if (pendingItems.length > 0) mergeAndSave(pendingItems);
+      return;
+    }
+
+    supabase
+      .from('chat_messages')
+      .select('id, community_id, sender_name, sender_avatar, sender_pronouns, text, created_at')
+      .in('community_id', channelsToQuery)
+      .order('created_at', { ascending: false })
+      .limit(35)
+      .then(({ data, error }) => {
+        if (cancelled || error || !data) {
+          if (pendingItems.length > 0) mergeAndSave(pendingItems);
+          return;
+        }
+        const dbItems: ActivityNotification[] = [];
+        data.forEach((row: any) => {
+          const createdMs = row.created_at ? new Date(row.created_at).getTime() : 0;
+          if (clearedBeforeMs > 0 && createdMs > 0 && createdMs <= clearedBeforeMs) return;
+
+          const actorPin = String(row.sender_pronouns || '').toUpperCase().trim();
+          if (actorPin === cleanMyPin || row.sender_name === currentUser.name) return;
+
+          const cid = String(row.community_id || '');
+          const timeLabel = row.created_at
+            ? new Date(row.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            : 'Reciente';
+          const nid = `db-${row.id}`;
+
+          if (cid.startsWith('post_like_')) {
+            dbItems.push({
+              id: nid,
+              kind: 'like',
+              title: '❤️ Nuevo like en tu post',
+              message: `${row.sender_name || 'Alguien'} le dio like a tu publicación.`,
+              avatar: row.sender_avatar || '/logo.svg',
+              timestamp: timeLabel,
+              read: readIds.has(nid)
+            });
+          } else if (cid.startsWith('post_comment_')) {
+            const snippet = String(row.text || '').trim().slice(0, 75);
+            dbItems.push({
+              id: nid,
+              kind: 'comment',
+              title: '💬 Nuevo comentario en tu post',
+              message: `${row.sender_name || 'Alguien'} comentó: "${snippet}"`,
+              avatar: row.sender_avatar || '/logo.svg',
+              timestamp: timeLabel,
+              read: readIds.has(nid)
+            });
+          } else if (cid.startsWith('story_react_')) {
+            dbItems.push({
+              id: nid,
+              kind: 'story_reaction',
+              title: '✨ Reacción en tu historia',
+              message: `${row.sender_name || 'Alguien'} reaccionó a tu historia con ${row.text || '💖'}`,
+              avatar: row.sender_avatar || '/logo.svg',
+              timestamp: timeLabel,
+              read: readIds.has(nid)
+            });
+          }
+        });
+        mergeAndSave([...pendingItems, ...dbItems]);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoggedIn, currentUser?.pin, currentUser?.id, posts.length, myStories.length, bubbleRequests.length, communityInvites.length, isNotificationsOpen, refreshTick]);
 
   const recordActivityNotification = (
     kind: ActivityNotification['kind'],
@@ -3743,7 +3918,9 @@ export function App() {
             const next = prev.map((n) => ({ ...n, read: true }));
             try {
               if (currentUser?.pin) {
-                localStorage.setItem(`burbuja_activity_${currentUser.pin.toUpperCase()}`, JSON.stringify(next));
+                const pin = currentUser.pin.toUpperCase();
+                localStorage.setItem(`burbuja_activity_${pin}`, JSON.stringify(next));
+                localStorage.setItem(`burbuja_activity_read_${pin}`, JSON.stringify(next.map((n) => n.id)));
               }
             } catch {}
             return next;
@@ -3753,7 +3930,9 @@ export function App() {
           setActivityNotifications([]);
           try {
             if (currentUser?.pin) {
-              localStorage.removeItem(`burbuja_activity_${currentUser.pin.toUpperCase()}`);
+              const pin = currentUser.pin.toUpperCase();
+              localStorage.removeItem(`burbuja_activity_${pin}`);
+              localStorage.setItem(`burbuja_activity_cleared_${pin}`, String(Date.now()));
             }
           } catch {}
         }}

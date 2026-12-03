@@ -3,7 +3,7 @@ import { FIREBASE_VAPID_KEY, getFirebaseMessaging } from '../lib/firebase';
 import { supabase } from '../lib/supabase';
 
 const TOKEN_STORAGE_KEY = 'burbuja_fcm_token';
-const PUSH_DISABLED_KEY = 'burbuja_push_disabled';
+const PUSH_DISABLED_KEY = 'burbuja_push_manual_off';
 
 export type PushPermissionState = NotificationPermission | 'unsupported';
 
@@ -203,14 +203,32 @@ export const pushNotificationService = {
     await this.requestAndSaveToken(userId, userPin);
   },
 
-  async disableForCurrentDevice(): Promise<void> {
+  async detachTokenOnLogout(): Promise<void> {
     try {
-      localStorage.setItem(PUSH_DISABLED_KEY, 'true');
-      const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+      let token = localStorage.getItem(TOKEN_STORAGE_KEY);
+      if (!token && this.isSupported() && Notification.permission === 'granted' && FIREBASE_VAPID_KEY) {
+        const messaging = await getFirebaseMessaging();
+        const swReg = await this.registerServiceWorker();
+        if (messaging && swReg) {
+          token = await getToken(messaging, {
+            vapidKey: FIREBASE_VAPID_KEY,
+            serviceWorkerRegistration: swReg,
+          }).catch(() => null);
+        }
+      }
       if (token) {
         await supabase.from('user_fcm_tokens').delete().eq('token', token);
         localStorage.removeItem(TOKEN_STORAGE_KEY);
       }
+    } catch (err) {
+      console.warn('[FCM] Error desvinculando token al cerrar sesión:', err);
+    }
+  },
+
+  async disableForCurrentDevice(): Promise<void> {
+    try {
+      localStorage.setItem(PUSH_DISABLED_KEY, 'true');
+      await this.detachTokenOnLogout();
     } catch (err) {
       console.warn('[FCM] Error desactivando token:', err);
     }

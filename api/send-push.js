@@ -201,12 +201,17 @@ async function normalizeIncomingBody(rawBody) {
       // Buscar PIN del remitente para excluirlo y no auto-notificarlo
       let senderPin = '';
       if (senderName) {
-        const profRes = await supabaseFetch(
-          `profiles?select=pin&name=eq.${encodeURIComponent(senderName)}&limit=1`
-        );
-        if (profRes.ok) {
-          const profs = await profRes.json();
-          if (profs?.[0]?.pin) senderPin = String(profs[0].pin).toUpperCase().trim();
+        const lowerSender = senderName.toLowerCase();
+        if (lowerSender === 'burbuja lgbtiq' || lowerSender.includes('fundador')) {
+          senderPin = 'BL-94X7A';
+        } else {
+          const profRes = await supabaseFetch(
+            `profiles?select=pin&name=eq.${encodeURIComponent(senderName)}&limit=1`
+          );
+          if (profRes.ok) {
+            const profs = await profRes.json();
+            if (profs?.[0]?.pin) senderPin = String(profs[0].pin).toUpperCase().trim();
+          }
         }
       }
 

@@ -2750,7 +2750,7 @@ export function App() {
   };
 
   const handleLogout = () => {
-    pushNotificationService.disableForCurrentDevice();
+    pushNotificationService.detachTokenOnLogout();
     authService.logout();
     setCurrentUser(guestUser);
     setIsLoggedIn(false);

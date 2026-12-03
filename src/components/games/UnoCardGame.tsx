@@ -3,6 +3,7 @@ import { RotateCcw, Eye, Crown, UserPlus, Play, Layers } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import type { UserProfile } from '../../types';
 import { supabase } from '../../lib/supabase';
+import { notifyOpponentGameMove } from '../../utils/gameInvite';
 
 type UnoColor = 'red' | 'blue' | 'green' | 'yellow';
 type UnoValue = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | 'skip' | 'reverse' | 'draw2' | 'wild' | 'wild4';
@@ -339,6 +340,14 @@ export const UnoCardGame: React.FC<UnoCardGameProps> = ({
       turnIndex: nextTurnIndex,
       lastLog: `${currentUser.name} jugó ${cardSymbol(card.value)} (${COLOR_STYLES[nextColor].label})${actionNote ? ` · ${actionNote}` : ''}${unoShout} → Turno de ${nextPlayerName}`,
       updatedAt: Date.now()
+    });
+    notifyOpponentGameMove({
+      targetPin: roomState.players[nextTurnIndex]?.pin,
+      actorPin: myPin,
+      actorName: currentUser.name,
+      gameName: 'UNO',
+      emoji: '🃏',
+      roomId
     });
   };
 

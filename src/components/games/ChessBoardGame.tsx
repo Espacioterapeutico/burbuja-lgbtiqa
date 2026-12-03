@@ -4,6 +4,7 @@ import { RotateCcw, Eye, Crown, Flag, UserPlus } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import type { UserProfile } from '../../types';
 import { supabase } from '../../lib/supabase';
+import { notifyOpponentGameMove } from '../../utils/gameInvite';
 
 interface ChessSeat {
   pin: string;
@@ -215,6 +216,15 @@ export const ChessBoardGame: React.FC<ChessBoardGameProps> = ({
             fen: nextChess.fen(),
             lastMove: { from: selectedSquare, to: sq },
             updatedAt: Date.now()
+          });
+          const nextSeat = nextChess.turn() === 'w' ? roomState.white : roomState.black;
+          notifyOpponentGameMove({
+            targetPin: nextSeat?.pin,
+            actorPin: myPin,
+            actorName: currentUser.name,
+            gameName: 'Ajedrez',
+            emoji: '♟️',
+            roomId
           });
           return;
         }

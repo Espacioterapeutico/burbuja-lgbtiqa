@@ -3,6 +3,7 @@ import { RotateCcw, Eye, Crown, UserPlus } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import type { UserProfile } from '../../types';
 import { supabase } from '../../lib/supabase';
+import { notifyOpponentGameMove } from '../../utils/gameInvite';
 
 type CellVal = 0 | 1 | 2;
 
@@ -197,14 +198,24 @@ export const ConnectFourGame: React.FC<ConnectFourGameProps> = ({
       confetti({ particleCount: 60, spread: 75, origin: { y: 0.6 } });
     }
 
+    const nextTurn: 1 | 2 = roomState.turn === 1 ? 2 : 1;
     publishState({
       ...roomState,
       board: nextBoard,
-      turn: roomState.turn === 1 ? 2 : 1,
+      turn: nextTurn,
       winner,
       winCells,
       lastCell: [targetRow, col],
       updatedAt: Date.now()
+    });
+    const nextSeat = nextTurn === 1 ? roomState.p1 : roomState.p2;
+    notifyOpponentGameMove({
+      targetPin: nextSeat?.pin,
+      actorPin: myPin,
+      actorName: currentUser.name,
+      gameName: 'Conecta 4',
+      emoji: '🔴',
+      roomId
     });
   };
 

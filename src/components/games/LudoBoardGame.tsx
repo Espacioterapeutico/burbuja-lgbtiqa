@@ -3,6 +3,7 @@ import { Dices, RotateCcw, Eye, Crown, UserPlus, Play } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import type { UserProfile } from '../../types';
 import { supabase } from '../../lib/supabase';
+import { notifyOpponentGameMove } from '../../utils/gameInvite';
 
 type LudoColor = 'red' | 'green' | 'yellow' | 'blue';
 
@@ -353,6 +354,16 @@ export const LudoBoardGame: React.FC<LudoBoardGameProps> = ({
       lastLog: logMsg,
       updatedAt: Date.now()
     });
+    if (!won && nextTurn !== myColor) {
+      notifyOpponentGameMove({
+        targetPin: roomState.seats[nextTurn]?.pin,
+        actorPin: myPin,
+        actorName: currentUser.name,
+        gameName: 'Ludo',
+        emoji: '🎲',
+        roomId
+      });
+    }
   };
 
   const spectatorCount = Math.max(0, onlineCount - seatedColors.length);

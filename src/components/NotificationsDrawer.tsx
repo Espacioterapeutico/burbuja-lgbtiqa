@@ -9,13 +9,14 @@ import {
   Users,
   CheckCheck,
   Trash2,
-  Cake
+  Cake,
+  Gamepad2
 } from 'lucide-react';
 import { useBackHandler } from '../utils/navigationManager';
 
 export interface ActivityNotification {
   id: string;
-  kind: 'like' | 'comment' | 'story_reaction' | 'status' | 'request' | 'invite' | 'birthday' | 'general';
+  kind: 'like' | 'comment' | 'story_reaction' | 'status' | 'request' | 'invite' | 'birthday' | 'game' | 'general';
   title: string;
   message: string;
   avatar?: string;
@@ -46,6 +47,8 @@ const getKindBadge = (kind: ActivityNotification['kind']) => {
       return { icon: <Users className="w-3.5 h-3.5 text-purple-500" />, bg: 'bg-purple-500/15' };
     case 'birthday':
       return { icon: <Cake className="w-3.5 h-3.5 text-pink-500" />, bg: 'bg-pink-500/15' };
+    case 'game':
+      return { icon: <Gamepad2 className="w-3.5 h-3.5 text-indigo-500" />, bg: 'bg-indigo-500/15' };
     default:
       return { icon: <Bell className="w-3.5 h-3.5 text-cyan-500" />, bg: 'bg-cyan-500/15' };
   }

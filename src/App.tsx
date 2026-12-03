@@ -34,6 +34,7 @@ import { ApkDownloadModal } from './components/ApkDownloadModal';
 import { AdminBottomMenu } from './components/AdminBottomMenu';
 import { BroadcastModal } from './components/BroadcastModal';
 import { NotificationsDrawer, type ActivityNotification } from './components/NotificationsDrawer';
+import { parseGameInvite } from './utils/gameInvite';
 import { Bell } from 'lucide-react';
 import { BubbleStatusNotificationContainer, type StatusNotificationItem } from './components/BubbleStatusNotification';
 import { decodeStatusFromDb, encodeStatusForDb } from './components/StatusBadge';
@@ -1365,16 +1366,75 @@ export function App() {
                   } catch {}
                 }
 
-                // Notificación sonora y visual
-                triggerMsnToast({
-                  id: `toast-dm-${Date.now()}`,
-                  title: isIncomingZump ? `⚡ ¡Zumbido de ${m.sender_name}!` : `Mensaje de ${m.sender_name} 💬`,
-                  message: isIncomingZump ? 'Te ha enviado un zumbido para llamar tu atención.' : (m.text || 'Te ha enviado una foto o nota de voz.'),
-                  avatar: m.sender_avatar || '/logo.svg'
-                });
+                // Notificación sonora y visual (formato especial si es invitación a jugar)
+                const dmGameInvite = parseGameInvite(m.text);
+                if (dmGameInvite) {
+                  triggerMsnToast({
+                    id: `toast-game-dm-${Date.now()}`,
+                    title: '🎮 Invitación a jugar',
+                    message: `${m.sender_name} te ha invitado a jugar ${dmGameInvite.emoji} ${dmGameInvite.gameName}.`,
+                    avatar: m.sender_avatar || '/logo.svg'
+                  });
+                } else {
+                  triggerMsnToast({
+                    id: `toast-dm-${Date.now()}`,
+                    title: isIncomingZump ? `⚡ ¡Zumbido de ${m.sender_name}!` : `Mensaje de ${m.sender_name} 💬`,
+                    message: isIncomingZump ? 'Te ha enviado un zumbido para llamar tu atención.' : (m.text || 'Te ha enviado una foto o nota de voz.'),
+                    avatar: m.sender_avatar || '/logo.svg'
+                  });
+                }
                 loadActiveDMs();
               }
             }
+          }
+          // Invitación / inicio de partida en una comunidad donde participo
+          if (m && m.community_id && !m.community_id.startsWith('dm_')) {
+            const commGameInvite = parseGameInvite(m.text);
+            if (commGameInvite) {
+              const targetComm = communitiesRef.current.find(
+                (c) => c.id === m.community_id && c.isJoined
+              );
+              const isSentByMe =
+                m.sender_name === currentUser.name ||
+                (authService.isSuperadmin(currentUser) && m.sender_name === 'Burbuja LGBTIQ');
+              if (targetComm && !isSentByMe) {
+                triggerMsnToast({
+                  id: `toast-game-comm-${Date.now()}`,
+                  title: `🎮 Partida en ${targetComm.name}`,
+                  message: `${m.sender_name} ha empezado una partida de ${commGameInvite.emoji} ${commGameInvite.gameName} ¡Únete!`,
+                  avatar: m.sender_avatar || '/logo.svg'
+                });
+              }
+            }
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'chat_messages'
+        },
+        (payload: any) => {
+          const m = payload.new;
+          if (!m?.community_id || !String(m.community_id).startsWith('game_state_')) return;
+          const roomId = String(m.community_id).slice('game_state_'.length);
+          const cleanMyPin = currentUser.pin.toUpperCase().trim();
+          const actorPin = String(m.sender_pronouns || '').toUpperCase().trim();
+
+          // Solo avisar si el jugador NO está dentro de la sala de juego en este momento
+          if ((window as any).__burbujaActiveGameRoomId === roomId) return;
+          if (!cleanMyPin || actorPin === cleanMyPin || m.sender_name === currentUser.name) return;
+
+          // Verificar que el usuario actual está sentado en esa partida
+          if (String(m.text || '').toUpperCase().includes(cleanMyPin)) {
+            triggerMsnToast({
+              id: `toast-game-move-${Date.now()}`,
+              title: '🎮 ¡Tu turno en la sala!',
+              message: `${m.sender_name || 'Tu rival'} ha hecho una jugada. ¡Vuelve a la sala!`,
+              avatar: m.sender_avatar || '/logo.svg'
+            });
           }
         }
       )
@@ -1588,6 +1648,7 @@ export function App() {
   });
   const postsRef = useRef<CommunityPost[]>([]);
   const myStoriesRef = useRef<StoryItem[]>([]);
+  const communitiesRef = useRef<Community[]>([]);
 
   useEffect(() => {
     postsRef.current = posts;
@@ -1596,6 +1657,10 @@ export function App() {
   useEffect(() => {
     myStoriesRef.current = myStories;
   }, [myStories]);
+
+  useEffect(() => {
+    communitiesRef.current = communities;
+  }, [communities]);
 
   useEffect(() => {
     if (!currentUser?.pin) return;
@@ -1842,6 +1907,8 @@ export function App() {
       recordActivityNotification('invite', toast.title, toast.message, toast.avatar);
     } else if (toast.id.startsWith('toast-birthday-')) {
       recordActivityNotification('birthday', toast.title, toast.message, toast.avatar);
+    } else if (toast.id.startsWith('toast-game-')) {
+      recordActivityNotification('game', toast.title, toast.message, toast.avatar);
     } else if (toast.id.startsWith('toast-status-')) {
       recordActivityNotification('status', toast.title, toast.message, toast.avatar);
     }

@@ -1,4 +1,5 @@
 import type { BurbujaGameType } from '../components/games/GameRoomModal';
+import { pushNotificationService } from '../services/pushNotificationService';
 
 export type GameInviteStatus = 'pending' | 'accepted' | 'declined';
 
@@ -8,6 +9,30 @@ export interface ParsedGameInvite {
   emoji: string;
   status: GameInviteStatus;
   hostName: string;
+}
+
+export function notifyOpponentGameMove(params: {
+  targetPin?: string | null;
+  actorPin: string;
+  actorName: string;
+  gameName: string;
+  emoji: string;
+  roomId: string;
+}): void {
+  const cleanTarget = (params.targetPin || '').toUpperCase().trim();
+  const cleanActor = (params.actorPin || '').toUpperCase().trim();
+  if (!cleanTarget || cleanTarget === cleanActor) return;
+
+  pushNotificationService.sendBackgroundPush({
+    targetPins: [cleanTarget],
+    excludePin: cleanActor,
+    title: 'Burbuja LGBTIQA+ 🎮',
+    body: `${params.actorName} ha hecho una jugada en ${params.emoji} ${params.gameName}. ¡Vuelve a la sala!`,
+    type: 'general',
+    icon: '/bubble-icon-192.png',
+    tag: `game-move-${params.roomId}`,
+    senderPin: cleanActor
+  });
 }
 
 export function encodeGameInvite(invite: ParsedGameInvite): string {

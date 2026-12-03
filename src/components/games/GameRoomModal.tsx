@@ -82,8 +82,16 @@ export const GameRoomModal: React.FC<GameRoomModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setActiveGame(initialGame || null);
+      (window as any).__burbujaActiveGameRoomId = roomId;
+    } else if ((window as any).__burbujaActiveGameRoomId === roomId) {
+      (window as any).__burbujaActiveGameRoomId = null;
     }
-  }, [isOpen, initialGame]);
+    return () => {
+      if ((window as any).__burbujaActiveGameRoomId === roomId) {
+        (window as any).__burbujaActiveGameRoomId = null;
+      }
+    };
+  }, [isOpen, initialGame, roomId]);
 
   useBackHandler('game-room-modal', isOpen, () => {
     if (activeGame) {

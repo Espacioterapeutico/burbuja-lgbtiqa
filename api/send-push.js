@@ -272,7 +272,7 @@ async function normalizeIncomingBody(rawBody) {
             gName = decodeURIComponent(gameInviteMatch[2]);
             gEmoji = decodeURIComponent(gameInviteMatch[3]);
           } catch {}
-          dmBody = `🎮 ${senderName || 'Alguien'} te invitó a jugar ${gEmoji} ${gName}`;
+          dmBody = `${senderName || 'Alguien'} te ha invitado a jugar ${gEmoji} ${gName}.`;
         }
         return {
           targetPins: pins,
@@ -298,16 +298,29 @@ async function normalizeIncomingBody(rawBody) {
         }
       }
 
+      const rawCommText = String(rec.text || '');
+      const commGameMatch = rawCommText.match(/^\[GAME_INVITE:([^|]+)\|([^|]+)\|([^|]+)\|([^|]+)\|([^\]]+)\]/);
+      let commBody = isZump
+        ? `${senderName || 'Alguien'} te ha enviado un zumbido ⚡`
+        : `Tienes nuevos mensajes en la comunidad ${communityName}.`;
+      if (commGameMatch) {
+        let gName = 'un juego';
+        let gEmoji = '🎮';
+        try {
+          gName = decodeURIComponent(commGameMatch[2]);
+          gEmoji = decodeURIComponent(commGameMatch[3]);
+        } catch {}
+        commBody = `${senderName || 'Alguien'} ha empezado una partida de ${gEmoji} ${gName} en ${communityName} ¡Únete!`;
+      }
+
       return {
         targetCommunityId: communityId,
         excludePin: senderPin,
         title: 'Burbuja LGBTIQA+',
-        body: isZump
-          ? `${senderName || 'Alguien'} te ha enviado un zumbido ⚡`
-          : `Tienes nuevos mensajes en la comunidad ${communityName}.`,
+        body: commBody,
         type: isZump ? 'zump' : 'community_message',
         icon: '/bubble-icon-192.png',
-        tag: `comm-${communityId}`,
+        tag: commGameMatch ? `comm-game-${communityId}` : `comm-${communityId}`,
         communityId,
         senderPin,
       };

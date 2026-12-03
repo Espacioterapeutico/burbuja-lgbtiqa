@@ -28,13 +28,24 @@ export const CommunityPostLivePreview: React.FC<CommunityPostLivePreviewProps> =
   const [videoTime, setVideoTime] = useState(0);
   const [dbLikeCount, setDbLikeCount] = useState(0);
   const [dbCommentCount, setDbCommentCount] = useState(0);
+  const [previewIdx, setPreviewIdx] = useState(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
-  // Priorizar siempre la publicación más reciente de imagen o video para la previsualización
-  const activePost =
-    posts.find((p) => p.type === 'image' || p.type === 'video') ||
-    posts.find((p) => p.type === 'text') ||
-    posts[0];
+  // Alternar entre distintos contenidos visuales (fotos, videos y textos) para mostrar variedad en la comunidad
+  const visualPool = posts.filter((p) => p.type === 'image' || p.type === 'video' || p.type === 'text').slice(0, 8);
+  const previewPool = visualPool.length > 0 ? visualPool : posts.slice(0, 8);
+  const safeIdx = previewPool.length > 0 ? previewIdx % previewPool.length : 0;
+  const activePost = previewPool[safeIdx];
+
+  // Rotación automática de previsualizaciones (6.5s para foto/texto, 15s para video)
+  useEffect(() => {
+    if (previewPool.length <= 1 || !activePost) return;
+    const durationMs = activePost.type === 'video' ? 15000 : 6500;
+    const timer = window.setTimeout(() => {
+      setPreviewIdx((prev) => (prev + 1) % previewPool.length);
+    }, durationMs);
+    return () => window.clearTimeout(timer);
+  }, [safeIdx, previewPool.length, activePost?.id, activePost?.type]);
 
   // Cargar conteo real de likes y comentarios persistidos en Supabase para el post previsualizado
   useEffect(() => {
@@ -346,6 +357,29 @@ export const CommunityPostLivePreview: React.FC<CommunityPostLivePreviewProps> =
               </button>
             </div>
           </div>
+        </div>
+      )}
+      {/* Indicadores interactivos de rotación cuando hay varios posts */}
+      {previewPool.length > 1 && (
+        <div
+          className="flex items-center justify-center gap-1.5 pt-0.5"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {previewPool.map((p, idx) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => setPreviewIdx(idx)}
+              aria-label={`Ver publicación ${idx + 1}`}
+              className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                idx === safeIdx
+                  ? 'w-5 bg-gradient-to-r from-pink-500 to-purple-500'
+                  : theme === 'light'
+                  ? 'w-1.5 bg-slate-300 hover:bg-pink-400'
+                  : 'w-1.5 bg-slate-700 hover:bg-pink-400'
+              }`}
+            />
+          ))}
         </div>
       )}
     </div>

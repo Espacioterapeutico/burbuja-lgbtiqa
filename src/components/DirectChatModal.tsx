@@ -23,6 +23,7 @@ import {
 import type { Contact, UserProfile, ChatMessage } from '../types';
 import { playVoiceNoteAudio, stopVoiceNoteAudio, playZumpSound, triggerZumpVibration } from '../utils/sound';
 import { authService, SUPERADMIN_PIN } from '../services/authService';
+import { storageService } from '../services/storageService';
 import { supabase } from '../lib/supabase';
 import { useBackHandler } from '../utils/navigationManager';
 import { stickerService, type LocalSticker } from '../services/stickerService';
@@ -186,6 +187,10 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const lastScrolledMsgIdRef = useRef<string | null>(null);
   const [peerReadAtMs, setPeerReadAtMs] = useState<number>(0);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<BlobPart[]>([]);
+  const micStreamRef = useRef<MediaStream | null>(null);
+  const realAudioPlayerRef = useRef<HTMLAudioElement | null>(null);
 
   if (!isOpen || !contact) return null;
 
@@ -390,11 +395,40 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
     el.style.height = `${Math.min(el.scrollHeight, 124)}px`;
   }, [inputMessage]);
 
-  // Toggle reproducción de nota de voz
-  const handleTogglePlayVoice = (id: string, durationSeconds: number) => {
+  // Toggle reproducción de nota de voz (audio real grabado, o respaldo para notas antiguas)
+  const handleTogglePlayVoice = (id: string, durationSeconds: number, audioUrl?: string) => {
     if (playingVoiceId === id) {
       stopVoiceNoteAudio();
+      if (realAudioPlayerRef.current) {
+        realAudioPlayerRef.current.pause();
+        realAudioPlayerRef.current = null;
+      }
       setPlayingVoiceId(null);
+      return;
+    }
+
+    stopVoiceNoteAudio();
+    if (realAudioPlayerRef.current) {
+      realAudioPlayerRef.current.pause();
+      realAudioPlayerRef.current = null;
+    }
+
+    if (audioUrl && audioUrl !== 'mock-audio') {
+      setPlayingVoiceId(id);
+      const audio = new Audio(audioUrl);
+      realAudioPlayerRef.current = audio;
+      audio.onended = () => {
+        setPlayingVoiceId(null);
+        realAudioPlayerRef.current = null;
+      };
+      audio.onerror = () => {
+        setPlayingVoiceId(null);
+        realAudioPlayerRef.current = null;
+      };
+      audio.play().catch(() => {
+        setPlayingVoiceId(null);
+        realAudioPlayerRef.current = null;
+      });
     } else {
       setPlayingVoiceId(id);
       playVoiceNoteAudio(durationSeconds, () => {
@@ -403,62 +437,143 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
     }
   };
 
-  // Iniciar grabación de nota de voz simulada
-  const handleStartVoice = () => {
-    setIsRecordingVoice(true);
-    setVoiceDuration(0);
-    voiceTimerRef.current = setInterval(() => {
-      setVoiceDuration(prev => prev + 1);
-    }, 1000);
+  // Iniciar grabación REAL de nota de voz con micrófono
+  const handleStartVoice = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      micStreamRef.current = stream;
+      audioChunksRef.current = [];
+
+      const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
+      const mimeType = preferredTypes.find((t) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(t)) || '';
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          audioChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.start(200);
+      setIsRecordingVoice(true);
+      setVoiceDuration(0);
+      voiceTimerRef.current = setInterval(() => {
+        setVoiceDuration(prev => prev + 1);
+      }, 1000);
+    } catch {
+      alert('No pudimos acceder al micrófono. Permite el permiso de micrófono en tu navegador para grabar notas de voz.');
+    }
+  };
+
+  const stopMicTracks = () => {
+    try {
+      micStreamRef.current?.getTracks().forEach((t) => t.stop());
+    } catch {}
+    micStreamRef.current = null;
   };
 
   // Cancelar grabación
   const handleCancelVoice = () => {
     clearInterval(voiceTimerRef.current);
+    try {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.onstop = null;
+        mediaRecorderRef.current.stop();
+      }
+    } catch {}
+    mediaRecorderRef.current = null;
+    audioChunksRef.current = [];
+    stopMicTracks();
     setIsRecordingVoice(false);
     setVoiceDuration(0);
   };
 
-  // Enviar nota de voz
+  // Enviar nota de voz REAL (subida a Supabase Storage o DataURL como respaldo)
   const handleSendVoice = () => {
     clearInterval(voiceTimerRef.current);
     setIsRecordingVoice(false);
     const dur = Math.max(1, voiceDuration);
     setVoiceDuration(0);
 
+    const recorder = mediaRecorderRef.current;
+    if (!recorder || recorder.state === 'inactive') {
+      stopMicTracks();
+      return;
+    }
+
+    const mimeType = recorder.mimeType || 'audio/webm';
     const isSendingAsAdmin = isAdmin && (currentUser.pin === SUPERADMIN_PIN || currentUser.name.includes('Fundador'));
 
-    const audioMsg: ChatMessage = {
-      id: `dm-voice-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      communityId: directChatId,
-      senderName: isSendingAsAdmin ? 'Burbuja LGBTIQ' : currentUser.name,
-      senderAvatar: isSendingAsAdmin ? '/logo.svg' : currentUser.avatar,
-      senderPronouns: isSendingAsAdmin ? 'Oficial' : currentUser.pronouns,
-      text: '🎙️ Nota de voz',
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      audioUrl: 'mock-audio',
-      audioDurationSeconds: dur,
-      deliveryStatus: 'sent'
+    recorder.onstop = async () => {
+      stopMicTracks();
+      mediaRecorderRef.current = null;
+      const blob = new Blob(audioChunksRef.current, { type: mimeType });
+      audioChunksRef.current = [];
+      if (blob.size < 200) return;
+
+      const ext = mimeType.includes('mp4') ? 'm4a' : mimeType.includes('ogg') ? 'ogg' : 'webm';
+      const audioFile = new File([blob], `voice-${Date.now()}.${ext}`, { type: mimeType });
+      const msgId = `dm-voice-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const localObjectUrl = URL.createObjectURL(blob);
+
+      const optimisticMsg: ChatMessage = {
+        id: msgId,
+        communityId: directChatId,
+        senderName: isSendingAsAdmin ? 'Burbuja LGBTIQ' : currentUser.name,
+        senderAvatar: isSendingAsAdmin ? '/logo.svg' : currentUser.avatar,
+        senderPronouns: isSendingAsAdmin ? 'Oficial' : currentUser.pronouns,
+        text: '🎙️ Nota de voz',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        audioUrl: localObjectUrl,
+        audioDurationSeconds: dur,
+        deliveryStatus: 'sending'
+      };
+
+      setChatList(prev => [...prev, optimisticMsg]);
+
+      let finalAudioUrl = '';
+      try {
+        const uploaded = await storageService.uploadMedia(audioFile, 'audio');
+        finalAudioUrl = uploaded.url;
+      } catch {
+        // Respaldo DataURL si Storage falla
+        finalAudioUrl = await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(String(reader.result || ''));
+          reader.readAsDataURL(blob);
+        });
+      }
+
+      if (!finalAudioUrl) return;
+
+      setChatList(prev => {
+        const updated = prev.map(m =>
+          m.id === msgId ? { ...m, audioUrl: finalAudioUrl, deliveryStatus: 'sent' as const } : m
+        );
+        try {
+          localStorage.setItem(`burbuja_dm_${directChatId}`, JSON.stringify(updated));
+        } catch {}
+        return updated;
+      });
+
+      supabase.from('chat_messages').insert([{
+        id: msgId,
+        community_id: directChatId,
+        sender_name: optimisticMsg.senderName,
+        sender_avatar: optimisticMsg.senderAvatar,
+        sender_pronouns: optimisticMsg.senderPronouns,
+        text: optimisticMsg.text,
+        audio_url: finalAudioUrl,
+        audio_duration_seconds: dur
+      }]).then(() => {});
     };
 
-    setChatList(prev => {
-      const updated = [...prev, audioMsg];
-      try {
-        localStorage.setItem(`burbuja_dm_${directChatId}`, JSON.stringify(updated));
-      } catch {}
-      return updated;
-    });
-
-    supabase.from('chat_messages').insert([{
-      id: audioMsg.id,
-      community_id: directChatId,
-      sender_name: audioMsg.senderName,
-      sender_avatar: audioMsg.senderAvatar,
-      sender_pronouns: audioMsg.senderPronouns,
-      text: audioMsg.text,
-      audio_url: audioMsg.audioUrl,
-      audio_duration_seconds: audioMsg.audioDurationSeconds
-    }]).then(() => {});
+    try {
+      recorder.stop();
+    } catch {
+      stopMicTracks();
+    }
   };
 
   // Enviar Sticker (imagen o video 3-5s con/sin audio, alojado localmente por ID en IndexedDB)
@@ -1068,7 +1183,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
                   <div className="flex items-center gap-3 py-1">
                     <button
                       type="button"
-                      onClick={() => handleTogglePlayVoice(msg.id, msg.audioDurationSeconds || 6)}
+                      onClick={() => handleTogglePlayVoice(msg.id, msg.audioDurationSeconds || 6, msg.audioUrl)}
                       className={`w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-90 ${
                         isMe ? 'bg-white text-pink-600' : 'bg-pink-600 text-white'
                       }`}

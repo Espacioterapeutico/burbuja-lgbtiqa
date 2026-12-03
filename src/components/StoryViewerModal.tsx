@@ -400,14 +400,33 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
           )}
         </div>
 
-        {/* Navegación Izquierda / Derecha si hay múltiples historias */}
+        {/* Zonas táctiles invisibles estilo Instagram/WhatsApp (tocar izquierda = atrás, derecha = siguiente) */}
+        {!isBlurred && (
+          <div className="absolute inset-y-20 inset-x-0 z-10 flex pointer-events-none">
+            <button
+              type="button"
+              aria-label="Historia anterior"
+              onClick={handlePrev}
+              className="w-[36%] h-full pointer-events-auto cursor-pointer bg-transparent focus:outline-none"
+            />
+            <div className="w-[28%] h-full" />
+            <button
+              type="button"
+              aria-label="Siguiente historia"
+              onClick={handleNext}
+              className="w-[36%] h-full pointer-events-auto cursor-pointer bg-transparent focus:outline-none"
+            />
+          </div>
+        )}
+
+        {/* Navegación Izquierda / Derecha visible si hay múltiples historias */}
         {stories.length > 1 && (
           <>
             {storyIndex > 0 && (
               <button
                 type="button"
                 onClick={handlePrev}
-                className="absolute left-2 top-1/2 -translate-y-1/2 z-20 p-2 rounded-full bg-black/40 text-white hover:bg-black/70 cursor-pointer"
+                className="keep-white absolute left-2 top-1/2 -translate-y-1/2 z-20 p-2 rounded-full bg-black/40 text-white hover:bg-black/70 cursor-pointer"
               >
                 <ChevronLeft className="w-5 h-5" />
               </button>
@@ -415,7 +434,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
             <button
               type="button"
               onClick={handleNext}
-              className="absolute right-2 top-1/2 -translate-y-1/2 z-20 p-2 rounded-full bg-black/40 text-white hover:bg-black/70 cursor-pointer"
+              className="keep-white absolute right-2 top-1/2 -translate-y-1/2 z-20 p-2 rounded-full bg-black/40 text-white hover:bg-black/70 cursor-pointer"
             >
               <ChevronRight className="w-5 h-5" />
             </button>

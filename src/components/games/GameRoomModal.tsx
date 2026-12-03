@@ -6,9 +6,11 @@ import { SUPERADMIN_PIN } from '../../services/authService';
 import { useBackHandler } from '../../utils/navigationManager';
 import { ChessBoardGame } from './ChessBoardGame';
 import { LudoBoardGame } from './LudoBoardGame';
+import { ConnectFourGame } from './ConnectFourGame';
+import { UnoCardGame } from './UnoCardGame';
 import { FloatingGameChatBubble } from './FloatingGameChatBubble';
 
-export type BurbujaGameType = 'chess' | 'ludo';
+export type BurbujaGameType = 'chess' | 'ludo' | 'connect4' | 'uno';
 
 interface GameRoomModalProps {
   isOpen: boolean;
@@ -44,6 +46,22 @@ const GAME_CATALOG: {
     players: '2 a 4 jugadores + espectadores',
     desc: 'Lanza el dado, saca fichas con 6, come rivales y llega a la meta.',
     gradient: 'from-pink-600 via-amber-500 to-cyan-500'
+  },
+  {
+    id: 'connect4',
+    name: 'Conecta 4',
+    emoji: '🔴',
+    players: '2 jugadores + espectadores',
+    desc: 'Partidas rápidas: alinea 4 fichas seguidas antes que tu rival.',
+    gradient: 'from-rose-600 via-indigo-600 to-amber-500'
+  },
+  {
+    id: 'uno',
+    name: 'UNO (Cartas de Colores)',
+    emoji: '🃏',
+    players: '2 a 4 jugadores + espectadores',
+    desc: 'Cartas +2, +4, reversa, salta turno y comodines en vivo.',
+    gradient: 'from-rose-600 via-emerald-500 to-blue-600'
   }
 ];
 
@@ -187,8 +205,12 @@ export const GameRoomModal: React.FC<GameRoomModalProps> = ({
           </div>
         ) : activeGame === 'chess' ? (
           <ChessBoardGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
-        ) : (
+        ) : activeGame === 'ludo' ? (
           <LudoBoardGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
+        ) : activeGame === 'connect4' ? (
+          <ConnectFourGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
+        ) : (
+          <UnoCardGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
         )}
       </div>
 

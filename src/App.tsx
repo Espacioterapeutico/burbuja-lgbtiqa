@@ -114,7 +114,20 @@ export function App() {
     window.location.reload();
   };
 
-  const [contacts, setContacts] = useState<Contact[]>(() => useMockData ? contactsMock : []);
+  const [contacts, setContacts] = useState<Contact[]>(() => {
+    if (useMockData) return contactsMock;
+    try {
+      const pin = (authService.getSavedUser()?.pin || '').toUpperCase().trim();
+      if (pin) {
+        const cached = localStorage.getItem(`burbuja_contacts_${pin}`);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      }
+    } catch {}
+    return [];
+  });
   const [activeTab, setActiveTab] = useState<MainTab>('comunidades');
   
   // Theme state: defaults to 'light', persists to localStorage
@@ -192,11 +205,57 @@ export function App() {
     };
   }, [isLoggedIn, currentUser.id, currentUser.pin]);
 
-  // Communities dynamic state (inicia con datos ficticios en local dev o vacío en producción)
-  const [communities, setCommunities] = useState<Community[]>(() => useMockData ? communitiesMock : []);
+  // Communities & Posts: hidratación instantánea desde caché local (stale-while-revalidate)
+  // para que al abrir la app TODO aparezca de inmediato y se actualice en segundo plano
+  const [communities, setCommunities] = useState<Community[]>(() => {
+    if (useMockData) return communitiesMock;
+    try {
+      const pin = (authService.getSavedUser()?.pin || '').toUpperCase().trim();
+      if (pin) {
+        const cached = localStorage.getItem(`burbuja_cache_communities_${pin}`);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      }
+    } catch {}
+    return [];
+  });
   const [selectedCommunity, setSelectedCommunity] = useState<Community>(emptyCommunityFallback);
-  const [posts, setPosts] = useState<CommunityPost[]>([]);
+  const [posts, setPosts] = useState<CommunityPost[]>(() => {
+    try {
+      const pin = (authService.getSavedUser()?.pin || '').toUpperCase().trim();
+      if (pin) {
+        const cached = localStorage.getItem(`burbuja_cache_posts_${pin}`);
+        if (cached) {
+          const parsed: CommunityPost[] = JSON.parse(cached);
+          if (Array.isArray(parsed)) {
+            const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+            return parsed.filter((p) => !p.createdAt || new Date(p.createdAt).getTime() > cutoff);
+          }
+        }
+      }
+    } catch {}
+    return [];
+  });
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+
+  // Persistir caché instantánea de comunidades y posts cada vez que se actualizan en segundo plano
+  useEffect(() => {
+    const pin = (currentUser?.pin || '').toUpperCase().trim();
+    if (!pin || currentUser.id === 'guest' || communities.length === 0) return;
+    try {
+      localStorage.setItem(`burbuja_cache_communities_${pin}`, JSON.stringify(communities));
+    } catch {}
+  }, [communities, currentUser?.pin, currentUser?.id]);
+
+  useEffect(() => {
+    const pin = (currentUser?.pin || '').toUpperCase().trim();
+    if (!pin || currentUser.id === 'guest' || posts.length === 0) return;
+    try {
+      localStorage.setItem(`burbuja_cache_posts_${pin}`, JSON.stringify(posts.slice(0, 35)));
+    } catch {}
+  }, [posts, currentUser?.pin, currentUser?.id]);
 
   // Modals state
   const [isSharePINOpen, setIsSharePINOpen] = useState(false);
@@ -1496,9 +1555,18 @@ export function App() {
   const [isPullRefreshing, setIsPullRefreshing] = useState(false);
   const pullStartYRef = useRef<number | null>(null);
 
-  // Centro de notificaciones / actualizaciones (campanita en burbuja)
+  // Centro de notificaciones / actualizaciones (campanita en burbuja — hidratación instantánea)
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
-  const [activityNotifications, setActivityNotifications] = useState<ActivityNotification[]>([]);
+  const [activityNotifications, setActivityNotifications] = useState<ActivityNotification[]>(() => {
+    try {
+      const pin = (authService.getSavedUser()?.pin || '').toUpperCase().trim();
+      if (pin) {
+        const saved = localStorage.getItem(`burbuja_activity_${pin}`);
+        if (saved) return JSON.parse(saved);
+      }
+    } catch {}
+    return [];
+  });
   const postsRef = useRef<CommunityPost[]>([]);
   const myStoriesRef = useRef<StoryItem[]>([]);
 

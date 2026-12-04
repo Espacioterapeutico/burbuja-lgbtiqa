@@ -37,6 +37,12 @@ import { StickerMessageView } from './StickerMessageView';
 import { GameRoomModal, type BurbujaGameType } from './games/GameRoomModal';
 import { GameInviteBubbleCard } from './games/GameInviteBubbleCard';
 import { parseGameInvite, encodeGameInvite, type GameInviteStatus } from '../utils/gameInvite';
+import { CommunityInviteBubbleCard } from './CommunityInviteBubbleCard';
+import {
+  parseCommunityChatInvite,
+  encodeCommunityChatInvite,
+  type CommunityChatInviteStatus
+} from '../utils/communityInvite';
 import { encryptChatText, decryptChatText } from '../utils/chatCrypto';
 
 function parseReplyMessage(rawText: string): {
@@ -72,6 +78,14 @@ interface DirectChatModalProps {
   onBlockContact?: (contact: Contact, reason?: string) => void;
   onReportContact?: (contact: Contact) => void;
   onToggleMuteContact?: (contact: Contact) => void;
+  onAcceptCommunityChatInvite?: (
+    communityId: string,
+    communityName: string,
+    communityIcon: string,
+    requestId?: string
+  ) => void;
+  onRejectCommunityChatInvite?: (requestId?: string) => void;
+  onOpenCommunityById?: (communityId: string) => void;
 }
 
 /**
@@ -155,7 +169,10 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
   onDeleteContact,
   onBlockContact,
   onReportContact,
-  onToggleMuteContact
+  onToggleMuteContact,
+  onAcceptCommunityChatInvite,
+  onRejectCommunityChatInvite,
+  onOpenCommunityById
 }) => {
   const [chatList, setChatList] = useState<ChatMessage[]>([]);
   const [inputMessage, setInputMessage] = useState('');
@@ -1506,6 +1523,64 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
                   onEnterGame={(gameId) => {
                     setSelectedGameType(gameId);
                     setIsGameRoomOpen(true);
+                  }}
+                />
+              </div>
+            );
+          }
+
+          // Tarjeta interactiva de invitación a comunidad (Aceptar / Rechazar / Entrar)
+          const parsedCommInvite = parseCommunityChatInvite(msg.text);
+          if (parsedCommInvite) {
+            return (
+              <div
+                key={msg.id}
+                className={`flex items-end gap-2 ${isMe ? 'justify-end' : 'justify-start'}`}
+              >
+                {!isMe && (
+                  <img
+                    src={msg.senderAvatar || contact.avatar}
+                    alt={msg.senderName}
+                    className="w-7 h-7 rounded-full object-cover border border-slate-700 mb-1 shrink-0"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = '/logo.svg';
+                    }}
+                  />
+                )}
+                <CommunityInviteBubbleCard
+                  invite={parsedCommInvite}
+                  isMe={Boolean(isMe)}
+                  timestamp={msg.timestamp}
+                  onRespond={(nextStatus: CommunityChatInviteStatus) => {
+                    const updatedText = encodeCommunityChatInvite({ ...parsedCommInvite, status: nextStatus });
+                    setChatList((prev) => {
+                      const updated = prev.map((m) => (m.id === msg.id ? { ...m, text: updatedText } : m));
+                      try {
+                        localStorage.setItem(`burbuja_dm_${directChatId}`, JSON.stringify(updated));
+                      } catch {}
+                      return updated;
+                    });
+                    encryptChatText(directChatId, updatedText).then((encUpdatedText) => {
+                      supabase
+                        .from('chat_messages')
+                        .update({ text: encUpdatedText })
+                        .eq('id', msg.id)
+                        .then(() => {});
+                    });
+                    if (nextStatus === 'accepted') {
+                      onAcceptCommunityChatInvite?.(
+                        parsedCommInvite.communityId,
+                        parsedCommInvite.communityName,
+                        parsedCommInvite.communityIcon,
+                        parsedCommInvite.requestId
+                      );
+                    } else if (nextStatus === 'rejected') {
+                      onRejectCommunityChatInvite?.(parsedCommInvite.requestId);
+                    }
+                  }}
+                  onEnterCommunity={(commId) => {
+                    onOpenCommunityById?.(commId);
+                    onClose();
                   }}
                 />
               </div>

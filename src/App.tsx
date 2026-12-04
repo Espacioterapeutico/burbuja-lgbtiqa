@@ -35,6 +35,7 @@ import { AdminBottomMenu } from './components/AdminBottomMenu';
 import { BroadcastModal } from './components/BroadcastModal';
 import { NotificationsDrawer, type ActivityNotification } from './components/NotificationsDrawer';
 import { parseGameInvite } from './utils/gameInvite';
+import { encodeCommunityChatInvite, parseCommunityChatInvite } from './utils/communityInvite';
 import { encryptChatText, decryptChatText } from './utils/chatCrypto';
 import { Bell } from 'lucide-react';
 import { BubbleStatusNotificationContainer, type StatusNotificationItem } from './components/BubbleStatusNotification';
@@ -1002,8 +1003,11 @@ export function App() {
 
             if (!statsByPin[otherKey]) {
               const dmInvite = parseGameInvite(m.text);
+              const commChatInvite = parseCommunityChatInvite(m.text);
               const previewText = dmInvite
                 ? `${dmInvite.emoji} Invitación a ${dmInvite.gameName}`
+                : commChatInvite
+                ? `🫧 Invitación a "${commChatInvite.communityName}"`
                 : m.text?.startsWith('[VIEW_ONCE]')
                 ? '① Foto para ver una sola vez'
                 : m.text?.startsWith('[BURBUJA_STICKER]')
@@ -1445,13 +1449,21 @@ export function App() {
                     } catch {}
                   }
 
-                  // Notificación sonora y visual (formato especial si es invitación a jugar)
+                  // Notificación sonora y visual (formato especial si es invitación a jugar o a comunidad)
                   const dmGameInvite = parseGameInvite(decryptedText);
+                  const dmCommInvite = parseCommunityChatInvite(decryptedText);
                   if (dmGameInvite) {
                     triggerMsnToast({
                       id: `toast-game-dm-${Date.now()}`,
                       title: '🎮 Invitación a jugar',
                       message: `${m.sender_name} te ha invitado a jugar ${dmGameInvite.emoji} ${dmGameInvite.gameName}.`,
+                      avatar: m.sender_avatar || '/logo.svg'
+                    });
+                  } else if (dmCommInvite) {
+                    triggerMsnToast({
+                      id: `toast-comm-dm-${Date.now()}`,
+                      title: '🫧 Invitación a comunidad',
+                      message: `${m.sender_name} te ha invitado a unirte a "${dmCommInvite.communityName}".`,
                       avatar: m.sender_avatar || '/logo.svg'
                     });
                   } else {
@@ -3112,13 +3124,15 @@ export function App() {
 
   const handleInviteContactToCommunity = (target: Contact, community: Community) => {
     const cleanTargetPin = (target.pin || '').toUpperCase().trim();
+    const myCleanPin = (currentUser.pin || '').toUpperCase().trim();
     if (!cleanTargetPin || !community?.id) return;
 
+    const inviteReqId = `cinv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const encodedTag = `[COMM_INVITE:${community.id}|${encodeURIComponent(community.name)}|${encodeURIComponent(community.icon || '🫧')}]`;
     supabase
       .from('connection_requests')
       .insert([{
-        id: `cinv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: inviteReqId,
         from_user_id: currentUser.id,
         from_user_name: currentUser.name,
         from_user_avatar: currentUser.avatar || '/logo.svg',
@@ -3132,10 +3146,48 @@ export function App() {
         if (error) console.warn('Error enviando invitación de comunidad:', error);
       });
 
+    // Enviar tarjeta interactiva (Aceptar / Rechazar) al chat privado 1 a 1
+    if (myCleanPin && myCleanPin !== cleanTargetPin) {
+      const dmId = `dm_${[myCleanPin, cleanTargetPin].sort().join('_')}`;
+      const isFounder = authService.isSuperadmin(currentUser);
+      const chatCardText = encodeCommunityChatInvite({
+        communityId: community.id,
+        communityName: community.name,
+        communityIcon: community.icon || '🫧',
+        status: 'pending',
+        inviterName: isFounder ? 'Burbuja LGBTIQ' : currentUser.name,
+        requestId: inviteReqId
+      });
+
+      encryptChatText(dmId, chatCardText).then((encCard) => {
+        supabase
+          .from('chat_messages')
+          .insert({
+            id: `dm-cinv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            community_id: dmId,
+            sender_name: isFounder ? 'Burbuja LGBTIQ' : currentUser.name,
+            sender_avatar: isFounder ? '/logo.svg' : (currentUser.avatar || '/logo.svg'),
+            sender_pronouns: isFounder ? 'Oficial' : (currentUser.pronouns || ''),
+            text: encCard
+          })
+          .then(() => {});
+      });
+
+      pushNotificationService.sendBackgroundPush({
+        targetPins: [cleanTargetPin],
+        excludePin: myCleanPin,
+        title: '🫧 Invitación a comunidad',
+        body: `${currentUser.name} te ha invitado a unirte a "${community.name}".`,
+        type: 'direct_message',
+        senderPin: myCleanPin,
+        tag: `comm-invite-${community.id}-${cleanTargetPin}`
+      });
+    }
+
     triggerMsnToast({
       id: `toast-sent-cinv-${Date.now()}`,
       title: 'Invitación enviada 🫧',
-      message: `Invitaste a ${target.name} a la comunidad "${community.name}".`,
+      message: `Invitaste a ${target.name} a "${community.name}" (enviada al chat).`,
       avatar: target.avatar
     });
   };
@@ -4169,6 +4221,35 @@ export function App() {
         onUpdateProfile={handleUpdateProfile}
         onLeaveCommunity={handleLeaveCommunity}
         onDeleteCommunity={handleDeleteCommunity}
+        onAcceptCommunityChatInvite={(communityId, communityName, communityIcon, requestId) => {
+          handleAcceptCommunityInvite({
+            id: requestId || `cinv-chat-${Date.now()}`,
+            communityId,
+            communityName,
+            communityIcon,
+            fromUserName: activeDirectChatContact?.name || 'Un contacto',
+            fromUserAvatar: activeDirectChatContact?.avatar || '/logo.svg',
+            fromUserPin: activeDirectChatContact?.pin || '',
+            timestamp: 'Ahora'
+          });
+        }}
+        onRejectCommunityChatInvite={(requestId) => {
+          if (requestId) {
+            setCommunityInvites((prev) => prev.filter((x) => x.id !== requestId));
+            supabase
+              .from('connection_requests')
+              .update({ status: 'rechazada' })
+              .eq('id', requestId)
+              .then(() => {});
+          }
+        }}
+        onOpenCommunityById={(communityId) => {
+          const targetComm = communities.find((c) => c.id === communityId);
+          setActiveTab('comunidades');
+          if (targetComm) {
+            handleSelectCommunity(targetComm);
+          }
+        }}
       />
 
       {/* Modal de Explorar Comunidades */}

@@ -100,6 +100,14 @@ interface GlobalModalsProps {
   onBlockContact?: (contact: Contact, reason?: string) => void;
   onOpenReportContact?: (contact: Contact) => void;
   onToggleMuteContact?: (contact: Contact) => void;
+  onAcceptCommunityChatInvite?: (
+    communityId: string,
+    communityName: string,
+    communityIcon: string,
+    requestId?: string
+  ) => void;
+  onRejectCommunityChatInvite?: (requestId?: string) => void;
+  onOpenCommunityById?: (communityId: string) => void;
 }
 
 export const GlobalModals: React.FC<GlobalModalsProps> = ({
@@ -173,7 +181,10 @@ export const GlobalModals: React.FC<GlobalModalsProps> = ({
   onDeleteContact,
   onBlockContact,
   onOpenReportContact,
-  onToggleMuteContact
+  onToggleMuteContact,
+  onAcceptCommunityChatInvite,
+  onRejectCommunityChatInvite,
+  onOpenCommunityById
 }) => {
   return (
     <>
@@ -319,6 +330,9 @@ export const GlobalModals: React.FC<GlobalModalsProps> = ({
           onBlockContact={onBlockContact}
           onReportContact={onOpenReportContact}
           onToggleMuteContact={onToggleMuteContact}
+          onAcceptCommunityChatInvite={onAcceptCommunityChatInvite}
+          onRejectCommunityChatInvite={onRejectCommunityChatInvite}
+          onOpenCommunityById={onOpenCommunityById}
         />
       )}
     </>

@@ -1135,10 +1135,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             <button
               type="button"
               onClick={() => setIsInviteContactsOpen(true)}
-              className="keep-white p-1.5 rounded-full bg-slate-900/80 hover:bg-pink-600 text-cyan-300 hover:text-white border border-white/15 backdrop-blur-md shadow-md transition-colors cursor-pointer"
-              title="Invitar contacto a esta comunidad"
+              className="keep-white p-1.5 rounded-full bg-gradient-to-tr from-cyan-500 to-indigo-600 hover:brightness-110 text-white border border-white/30 backdrop-blur-md shadow-md transition-all active:scale-95 cursor-pointer"
+              style={{ color: '#ffffff' }}
+              title="Invitar contacto a esta comunidad (+)"
             >
-              <UserPlus className="w-4 h-4" />
+              <UserPlus className="w-4 h-4" style={{ color: '#ffffff' }} />
             </button>
           )}
 

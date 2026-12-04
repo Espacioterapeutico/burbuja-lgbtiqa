@@ -631,8 +631,8 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
     setErrorMsg(null);
     let finalFile = file;
 
-    // Comprimir automáticamente si pesa más de 10 MB para mantener buena calidad y bajar peso
-    if (file.size > 10 * 1024 * 1024) {
+    // Subir directo sin re-codificar hasta 45 MB para conservar fluidez 30/60fps y audio original en móviles
+    if (file.size > 45 * 1024 * 1024) {
       setIsCompressingVideo(true);
       setVideoCompressPct(5);
       try {

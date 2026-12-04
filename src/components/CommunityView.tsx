@@ -211,6 +211,50 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const carouselTouchXRef = useRef<number | null>(null);
   const [playingPostMusicId, setPlayingPostMusicId] = useState<string | null>(null);
   const postMusicAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [pausedVideoIds, setPausedVideoIds] = useState<Record<string, boolean>>({});
+  const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
+  const [musicTapFeedback, setMusicTapFeedback] = useState<{ postId: string; playing: boolean } | null>(null);
+  const musicTapTimerRef = useRef<number | null>(null);
+
+  const togglePostMusic = (post: CommunityPost) => {
+    if (!post.musicPreviewUrl) return;
+    if (!postMusicAudioRef.current) postMusicAudioRef.current = new Audio();
+    const audio = postMusicAudioRef.current;
+
+    if (playingPostMusicId === post.id) {
+      audio.pause();
+      audio.ontimeupdate = null;
+      setPlayingPostMusicId(null);
+      setMusicTapFeedback({ postId: post.id, playing: false });
+    } else {
+      const frag = parseAudioFragment(post.musicPreviewUrl);
+      audio.src = frag.baseUrl;
+      audio.onloadedmetadata = () => {
+        if (frag.start > 0) {
+          try {
+            audio.currentTime = frag.start;
+          } catch {}
+        }
+      };
+      audio.ontimeupdate = () => {
+        if (frag.end && audio.currentTime >= frag.end) {
+          audio.currentTime = frag.start;
+        }
+      };
+      if (frag.start > 0) {
+        try {
+          audio.currentTime = frag.start;
+        } catch {}
+      }
+      audio.play().catch(() => {});
+      setPlayingPostMusicId(post.id);
+      audio.onended = () => setPlayingPostMusicId(null);
+      setMusicTapFeedback({ postId: post.id, playing: true });
+    }
+
+    if (musicTapTimerRef.current) window.clearTimeout(musicTapTimerRef.current);
+    musicTapTimerRef.current = window.setTimeout(() => setMusicTapFeedback(null), 1100);
+  };
   const [activeCommentsPostId, setActiveCommentsPostId] = useState<string | null>(null);
   const [newCommentText, setNewCommentText] = useState('');
   const [isMuted, setIsMuted] = useState(true);
@@ -1139,10 +1183,40 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 {/* FONDO / CONTENIDO MULTIMEDIA */}
                 <div className="absolute inset-0 z-0">
                   {post.type === 'video' && post.videoUrl ? (
-                    <div className="relative w-full h-full">
+                    <div
+                      className="relative w-full h-full cursor-pointer"
+                      onClick={() => {
+                        if (post.isSensitive && !revealedSensitiveIds[post.id]) {
+                          setRevealedSensitiveIds(prev => ({ ...prev, [post.id]: true }));
+                          return;
+                        }
+                        const videoEl = videoRefs.current[post.id];
+                        if (!videoEl) return;
+                        if (videoEl.paused) {
+                          videoEl.play().catch(() => {});
+                          setPausedVideoIds(prev => ({ ...prev, [post.id]: false }));
+                          if (post.musicPreviewUrl && playingPostMusicId !== post.id && postMusicAudioRef.current?.src) {
+                            postMusicAudioRef.current.play().catch(() => {});
+                            setPlayingPostMusicId(post.id);
+                          }
+                        } else {
+                          videoEl.pause();
+                          setPausedVideoIds(prev => ({ ...prev, [post.id]: true }));
+                          if (post.musicPreviewUrl && playingPostMusicId === post.id && postMusicAudioRef.current) {
+                            postMusicAudioRef.current.pause();
+                            setPlayingPostMusicId(null);
+                          }
+                        }
+                      }}
+                    >
                       <video
+                        ref={(el) => {
+                          videoRefs.current[post.id] = el;
+                        }}
                         src={post.videoUrl}
                         style={{ filter: post.filterCss || 'none' }}
+                        onPlay={() => setPausedVideoIds(prev => (prev[post.id] ? { ...prev, [post.id]: false } : prev))}
+                        onPause={() => setPausedVideoIds(prev => (!prev[post.id] ? { ...prev, [post.id]: true } : prev))}
                         onTimeUpdate={(e) => {
                           if (post.trimStart !== undefined && post.trimEnd !== undefined && post.trimEnd > post.trimStart) {
                             if (e.currentTarget.currentTime < post.trimStart || e.currentTarget.currentTime >= post.trimEnd) {
@@ -1158,6 +1232,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         muted={isMuted}
                         playsInline
                       />
+                      {pausedVideoIds[post.id] && (!post.isSensitive || revealedSensitiveIds[post.id]) && (
+                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20 animate-in zoom-in-95 duration-150">
+                          <div className="w-16 h-16 rounded-full bg-black/55 backdrop-blur-md border border-white/25 flex items-center justify-center shadow-2xl">
+                            <Play className="w-8 h-8 text-white fill-white ml-1" />
+                          </div>
+                        </div>
+                      )}
                       {post.overlayImageUrl && (!post.isSensitive || revealedSensitiveIds[post.id]) && (
                         <div className="absolute top-20 left-4 w-24 h-24 rounded-2xl overflow-hidden border-2 border-white shadow-2xl pointer-events-none z-10">
                           <img src={post.overlayImageUrl} alt="Overlay" className="w-full h-full object-cover" />
@@ -1207,11 +1288,30 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                             onClick={() => {
                               if (isBlurred) {
                                 setRevealedSensitiveIds(prev => ({ ...prev, [post.id]: true }));
+                              } else if (post.musicPreviewUrl) {
+                                togglePostMusic(post);
                               } else {
                                 setZoomImage(currentImg);
                               }
                             }}
                           />
+                          {musicTapFeedback?.postId === post.id && !isBlurred && (
+                            <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20 animate-in zoom-in-95 duration-150">
+                              <div className="px-4 py-2.5 rounded-full bg-black/60 backdrop-blur-md border border-white/25 flex items-center gap-2 text-white text-xs font-black shadow-2xl">
+                                {musicTapFeedback.playing ? (
+                                  <>
+                                    <Volume2 className="w-4 h-4 text-pink-400" />
+                                    <span>Música reproduciendo</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Pause className="w-4 h-4 text-white" />
+                                    <span>Música en pausa</span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          )}
 
                           {/* Controles e indicadores de Carrusel (si hay más de 1 foto) */}
                           {slides.length > 1 && !isBlurred && (
@@ -1465,40 +1565,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       onClick={(e) => {
                         e.stopPropagation();
                         if (post.musicPreviewUrl) {
-                          if (!postMusicAudioRef.current) postMusicAudioRef.current = new Audio();
-                          if (playingPostMusicId === post.id) {
-                            postMusicAudioRef.current.pause();
-                            postMusicAudioRef.current.ontimeupdate = null;
-                            setPlayingPostMusicId(null);
-                          } else {
-                            const frag = parseAudioFragment(post.musicPreviewUrl);
-                            const audio = postMusicAudioRef.current;
-                            audio.src = frag.baseUrl;
-                            audio.onloadedmetadata = () => {
-                              if (frag.start > 0) {
-                                try {
-                                  audio.currentTime = frag.start;
-                                } catch {
-                                  // ignore
-                                }
-                              }
-                            };
-                            audio.ontimeupdate = () => {
-                              if (frag.end && audio.currentTime >= frag.end) {
-                                audio.currentTime = frag.start;
-                              }
-                            };
-                            if (frag.start > 0) {
-                              try {
-                                audio.currentTime = frag.start;
-                              } catch {
-                                // wait for loadedmetadata
-                              }
-                            }
-                            audio.play().catch(() => {});
-                            setPlayingPostMusicId(post.id);
-                            audio.onended = () => setPlayingPostMusicId(null);
-                          }
+                          togglePostMusic(post);
                         } else {
                           setIsMuted(!isMuted);
                         }

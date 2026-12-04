@@ -6,8 +6,8 @@ export async function compressVideoFile(
   file: File,
   onProgress?: (percent: number) => void
 ): Promise<File> {
-  // Si pesa <= 10 MB no necesita compresión
-  if (file.size <= 10 * 1024 * 1024) {
+  // Si pesa <= 45 MB subir original directo para conservar 30/60fps fluidos y audio intacto
+  if (file.size <= 45 * 1024 * 1024) {
     return file;
   }
 
@@ -60,7 +60,7 @@ export async function compressVideoFile(
         const ctx = canvas.getContext('2d');
         if (!ctx) return failFallback();
 
-        const canvasStream = canvas.captureStream(24);
+        const canvasStream = canvas.captureStream(30);
         const tracks: MediaStreamTrack[] = [...canvasStream.getVideoTracks()];
 
         // Intentar preservar pista de audio del video original si el navegador soporta captureStream en <video>
@@ -77,17 +77,17 @@ export async function compressVideoFile(
 
         const combinedStream = new MediaStream(tracks);
         const mimeTypes = [
-          'video/webm;codecs=vp9,opus',
+          'video/mp4',
           'video/webm;codecs=vp8,opus',
           'video/webm',
-          'video/mp4',
+          'video/webm;codecs=vp9,opus',
         ];
         const mimeType = mimeTypes.find((m) => MediaRecorder.isTypeSupported(m)) || '';
 
         const recorder = new MediaRecorder(combinedStream, {
           ...(mimeType ? { mimeType } : {}),
-          videoBitsPerSecond: 1_500_000,
-          audioBitsPerSecond: 96_000,
+          videoBitsPerSecond: 2_500_000,
+          audioBitsPerSecond: 128_000,
         });
 
         const chunks: BlobPart[] = [];

@@ -639,22 +639,44 @@ export function App() {
         const mapped: Community[] = data.map((c: any) => {
           const isCreator = c.creator_id === currentUser.id;
           const hasJoinedLocally = savedJoinedIds.includes(c.id);
-          const dbMembersForComm = (allMembersData || [])
-            .filter((m: any) => {
-              if (m.community_id !== c.id) return false;
-              const isSilentSuperadmin =
-                (m.user_id === 'superadmin-root' || String(m.user_pin || '').toUpperCase().trim() === SUPERADMIN_PIN) &&
-                c.creator_id !== 'superadmin-root';
-              return !isSilentSuperadmin;
-            })
-            .map((m: any) => ({
-              userId: m.user_id,
-              userName: m.user_name,
-              userAvatar: m.user_avatar || '/logo.svg',
-              userPin: m.user_pin,
-              role: (m.role as CommunityRole) || 'participante',
-              joinedAt: m.joined_at ? new Date(m.joined_at).toLocaleDateString() : 'Miembro'
-            }));
+          const rawMembersForComm = (allMembersData || []).filter((m: any) => {
+            if (m.community_id !== c.id) return false;
+            const isSilentSuperadmin =
+              (m.user_id === 'superadmin-root' || String(m.user_pin || '').toUpperCase().trim() === SUPERADMIN_PIN) &&
+              c.creator_id !== 'superadmin-root';
+            return !isSilentSuperadmin;
+          });
+
+          // Deduplicar miembros repetidos en la misma comunidad (priorizando admin > moderador > participante)
+          const roleRank = (r?: string) => (r === 'admin' ? 3 : r === 'moderador' ? 2 : 1);
+          const uniqueMemberRows = new Map<string, any>();
+          const duplicateRowIds: any[] = [];
+          rawMembersForComm.forEach((m: any) => {
+            const key = String(m.user_id || m.user_pin || '').toUpperCase().trim();
+            if (!key) return;
+            const existing = uniqueMemberRows.get(key);
+            if (!existing) {
+              uniqueMemberRows.set(key, m);
+            } else if (roleRank(m.role) > roleRank(existing.role)) {
+              if (existing.id) duplicateRowIds.push(existing.id);
+              uniqueMemberRows.set(key, m);
+            } else {
+              if (m.id) duplicateRowIds.push(m.id);
+            }
+          });
+          // Limpiar automáticamente filas duplicadas antiguas en Supabase si existieran
+          if (duplicateRowIds.length > 0) {
+            supabase.from('community_members').delete().in('id', duplicateRowIds).then(() => {});
+          }
+
+          const dbMembersForComm = Array.from(uniqueMemberRows.values()).map((m: any) => ({
+            userId: m.user_id,
+            userName: m.user_name,
+            userAvatar: m.user_avatar || '/logo.svg',
+            userPin: m.user_pin,
+            role: (m.role as CommunityRole) || 'participante',
+            joinedAt: m.joined_at ? new Date(m.joined_at).toLocaleDateString() : 'Miembro'
+          }));
 
           // Asegurar que el creador SIEMPRE cuente como miembro administrador
           if (c.creator_id && !dbMembersForComm.some((m: any) => m.userId === c.creator_id)) {
@@ -885,13 +907,19 @@ export function App() {
 
         if (!error && data) {
           const parsedCommInvites: CommunityInviteItem[] = [];
+          const seenCommInviteKeys = new Set<string>();
           const remoteReqs: BubbleConnectionRequest[] = [];
+          const seenSenderPins = new Set<string>();
 
           data.forEach((d: any) => {
             const intro = String(d.intro_message || '');
             const commMatch = intro.match(/^\[COMM_INVITE:([^|\]]+)\|([^|\]]+)\|([^\]]*)\]/);
             const ts = d.created_at ? new Date(d.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Reciente';
+            const senderPinNorm = String(d.from_user_pin || d.from_user_id || '').toUpperCase().trim();
             if (commMatch) {
+              const commKey = `${commMatch[1]}_${senderPinNorm}`;
+              if (seenCommInviteKeys.has(commKey)) return;
+              seenCommInviteKeys.add(commKey);
               let commName = commMatch[2];
               let commIcon = commMatch[3] || '🫧';
               try { commName = decodeURIComponent(commName); } catch {}
@@ -908,6 +936,9 @@ export function App() {
               });
               return;
             }
+            // Evitar solicitudes duplicadas del mismo remitente
+            if (senderPinNorm && seenSenderPins.has(senderPinNorm)) return;
+            if (senderPinNorm) seenSenderPins.add(senderPinNorm);
             remoteReqs.push({
               id: d.id,
               fromUserId: d.from_user_id,
@@ -927,7 +958,8 @@ export function App() {
 
           const merged = [...remoteReqs];
           localReqs.forEach(lr => {
-            if (!merged.some(m => m.id === lr.id || m.fromUserPin === lr.fromUserPin)) {
+            const lrPin = String(lr.fromUserPin || '').toUpperCase().trim();
+            if (!merged.some(m => m.id === lr.id || String(m.fromUserPin || '').toUpperCase().trim() === lrPin)) {
               merged.push(lr);
             }
           });
@@ -3074,25 +3106,36 @@ export function App() {
       song: currentUser.currentSong || ''
     };
 
-    // 1. Guardar en Supabase tabla connection_requests
+    // 1. Guardar en Supabase tabla connection_requests (sin duplicar si ya existe pendiente)
     supabase
       .from('connection_requests')
-      .insert([{
-        id: newReq.id,
-        from_user_id: newReq.fromUserId,
-        from_user_name: newReq.fromUserName,
-        from_user_avatar: newReq.fromUserAvatar,
-        from_user_pronouns: newReq.fromUserPronouns,
-        from_user_pin: newReq.fromUserPin,
-        to_user_pin: cleanTargetPin,
-        intro_message: newReq.introMessage,
-        distance_km: newReq.distanceKm,
-        city: newReq.city,
-        song: newReq.song,
-        status: 'pendiente'
-      }])
-      .then(({ error }) => {
-        if (error) console.warn('Supabase insert connection request error:', error);
+      .select('id')
+      .eq('from_user_pin', newReq.fromUserPin)
+      .ilike('to_user_pin', cleanTargetPin)
+      .eq('status', 'pendiente')
+      .not('intro_message', 'like', '[COMM_INVITE:%')
+      .limit(1)
+      .then(({ data: existingPending }) => {
+        if (existingPending && existingPending.length > 0) return;
+        supabase
+          .from('connection_requests')
+          .insert([{
+            id: newReq.id,
+            from_user_id: newReq.fromUserId,
+            from_user_name: newReq.fromUserName,
+            from_user_avatar: newReq.fromUserAvatar,
+            from_user_pronouns: newReq.fromUserPronouns,
+            from_user_pin: newReq.fromUserPin,
+            to_user_pin: cleanTargetPin,
+            intro_message: newReq.introMessage,
+            distance_km: newReq.distanceKm,
+            city: newReq.city,
+            song: newReq.song,
+            status: 'pendiente'
+          }])
+          .then(({ error }) => {
+            if (error) console.warn('Supabase insert connection request error:', error);
+          });
       });
 
     // 2. Persistir en localStorage bajo múltiples claves para garantizar recepción inmediata
@@ -3200,24 +3243,51 @@ export function App() {
       .eq('id', invite.id)
       .then(() => {});
 
+    // Evitar duplicar miembro si ya existe en community_members
     supabase
       .from('community_members')
-      .insert([{
-        community_id: invite.communityId,
-        user_id: currentUser.id,
-        user_name: currentUser.name,
-        user_avatar: currentUser.avatar || '/logo.svg',
-        user_pin: currentUser.pin,
-        role: 'participante'
-      }])
-      .then(() => {});
+      .select('id')
+      .eq('community_id', invite.communityId)
+      .eq('user_id', currentUser.id)
+      .limit(1)
+      .then(({ data: existingMem }) => {
+        if (existingMem && existingMem.length > 0) return;
+        supabase
+          .from('community_members')
+          .insert([{
+            community_id: invite.communityId,
+            user_id: currentUser.id,
+            user_name: currentUser.name,
+            user_avatar: currentUser.avatar || '/logo.svg',
+            user_pin: currentUser.pin,
+            role: 'participante'
+          }])
+          .then(() => {});
+      });
 
     setCommunities(prev => {
       const exists = prev.some(c => c.id === invite.communityId);
       if (exists) {
-        return prev.map(c =>
-          c.id === invite.communityId ? { ...c, isJoined: true, memberCount: (c.memberCount || 0) + 1 } : c
-        );
+        return prev.map(c => {
+          if (c.id !== invite.communityId) return c;
+          const existingMembers = c.members || [];
+          const alreadyIn = existingMembers.some(
+            m => m.userId === currentUser.id || (m.userPin && m.userPin.toUpperCase() === currentUser.pin.toUpperCase())
+          );
+          if (alreadyIn) return { ...c, isJoined: true };
+          const nextMembers = [
+            ...existingMembers,
+            {
+              userId: currentUser.id,
+              userName: currentUser.name,
+              userAvatar: currentUser.avatar || '/logo.svg',
+              userPin: currentUser.pin,
+              role: 'participante' as CommunityRole,
+              joinedAt: 'Hoy'
+            }
+          ];
+          return { ...c, isJoined: true, members: nextMembers, memberCount: nextMembers.length };
+        });
       }
       return [
         {
@@ -3303,7 +3373,14 @@ export function App() {
 
     setBubbleRequests(prev => prev.filter(r => r.id !== req.id));
 
-    // Actualizar estado en Supabase
+    // Actualizar estado en Supabase (incluyendo posibles duplicados del mismo remitente)
+    supabase
+      .from('connection_requests')
+      .update({ status: 'aceptada' })
+      .eq('from_user_pin', req.fromUserPin)
+      .ilike('to_user_pin', currentUser.pin.toUpperCase().trim())
+      .eq('status', 'pendiente')
+      .then(() => {});
     supabase
       .from('connection_requests')
       .update({ status: 'aceptada' })
@@ -3355,12 +3432,25 @@ export function App() {
   };
 
   const handleRejectBubbleRequest = (reqId: string) => {
-    setBubbleRequests(prev => prev.filter(r => r.id !== reqId));
+    const targetReq = bubbleRequests.find(r => r.id === reqId);
+    const senderPinNorm = String(targetReq?.fromUserPin || '').toUpperCase().trim();
+    setBubbleRequests(prev =>
+      prev.filter(r => r.id !== reqId && (!senderPinNorm || String(r.fromUserPin || '').toUpperCase().trim() !== senderPinNorm))
+    );
     supabase
       .from('connection_requests')
       .update({ status: 'rechazada' })
       .eq('id', reqId)
       .then(() => {});
+    if (senderPinNorm) {
+      supabase
+        .from('connection_requests')
+        .update({ status: 'rechazada' })
+        .eq('from_user_pin', targetReq!.fromUserPin)
+        .ilike('to_user_pin', currentUser.pin.toUpperCase().trim())
+        .eq('status', 'pendiente')
+        .then(() => {});
+    }
 
     try {
       const localKey = `burbuja_requests_${currentUser.pin.toUpperCase()}`;
@@ -3659,18 +3749,27 @@ export function App() {
       }
     } catch {}
 
-    // Persistir membresía real en Supabase community_members
+    // Persistir membresía real en Supabase community_members (sin duplicar)
     supabase
       .from('community_members')
-      .insert([{
-        community_id: commToJoin.id,
-        user_id: currentUser.id,
-        user_name: currentUser.name,
-        user_avatar: currentUser.avatar || '/logo.svg',
-        user_pin: currentUser.pin,
-        role: 'participante'
-      }])
-      .then(() => {});
+      .select('id')
+      .eq('community_id', commToJoin.id)
+      .eq('user_id', currentUser.id)
+      .limit(1)
+      .then(({ data: existingMem }) => {
+        if (existingMem && existingMem.length > 0) return;
+        supabase
+          .from('community_members')
+          .insert([{
+            community_id: commToJoin.id,
+            user_id: currentUser.id,
+            user_name: currentUser.name,
+            user_avatar: currentUser.avatar || '/logo.svg',
+            user_pin: currentUser.pin,
+            role: 'participante'
+          }])
+          .then(() => {});
+      });
 
     triggerMsnToast({
       id: `toast-join-${Date.now()}`,

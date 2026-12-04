@@ -26,6 +26,28 @@ interface RadarBurbujasModalProps {
   sentRequestsPins: string[];
 }
 
+interface GeoCoords {
+  lat: number;
+  lng: number;
+  updatedAt: number;
+}
+
+type NearbyBubbleUser = Omit<Contact, 'distanceKm'> & { distanceKm: number | null; city: string };
+
+function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const R = 6371;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLon = toRad(b.lng - a.lng);
+  const sinLat = Math.sin(dLat / 2);
+  const sinLon = Math.sin(dLon / 2);
+  const h =
+    sinLat * sinLat +
+    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * sinLon * sinLon;
+  const c = 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+  return Number((R * c).toFixed(1));
+}
+
 export const RadarBurbujasModal: React.FC<RadarBurbujasModalProps> = ({
   isOpen,
   onClose,
@@ -35,28 +57,107 @@ export const RadarBurbujasModal: React.FC<RadarBurbujasModalProps> = ({
   onSendConnectionRequest,
   sentRequestsPins
 }) => {
-  const [selectedBubbleUser, setSelectedBubbleUser] = useState<(Contact & { distanceKm: number; city: string }) | null>(null);
+  const [selectedBubbleUser, setSelectedBubbleUser] = useState<NearbyBubbleUser | null>(null);
   const [introMessage, setIntroMessage] = useState('');
   const [isSendingRequest, setIsSendingRequest] = useState(false);
   const [successToast, setSuccessToast] = useState<string | null>(null);
-  const [nearbyUsers, setNearbyUsers] = useState<(Contact & { distanceKm: number; city: string })[]>([]);
+  const [nearbyUsers, setNearbyUsers] = useState<NearbyBubbleUser[]>([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [myCoords, setMyCoords] = useState<GeoCoords | null>(() => {
+    try {
+      const saved = localStorage.getItem(`burbuja_my_geo_${(currentUser.pin || '').toUpperCase().trim()}`);
+      return saved ? (JSON.parse(saved) as GeoCoords) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [gpsStatus, setGpsStatus] = useState<'idle' | 'locating' | 'active' | 'denied'>('idle');
 
-  const fetchNearby = async () => {
+  const requestMyGps = (): Promise<GeoCoords | null> => {
+    return new Promise((resolve) => {
+      if (typeof navigator === 'undefined' || !navigator.geolocation) {
+        setGpsStatus('denied');
+        resolve(myCoords);
+        return;
+      }
+      setGpsStatus('locating');
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          // Redondear a 3 decimales (~110m) para proteger dirección exacta pero medir km reales
+          const coords: GeoCoords = {
+            lat: Number(pos.coords.latitude.toFixed(3)),
+            lng: Number(pos.coords.longitude.toFixed(3)),
+            updatedAt: Date.now()
+          };
+          setMyCoords(coords);
+          setGpsStatus('active');
+          const cleanMyPin = (currentUser.pin || '').toUpperCase().trim();
+          if (cleanMyPin) {
+            try {
+              localStorage.setItem(`burbuja_my_geo_${cleanMyPin}`, JSON.stringify(coords));
+            } catch {}
+            supabase
+              .from('chat_messages')
+              .upsert(
+                {
+                  id: `radar_geo_${cleanMyPin}`,
+                  community_id: 'radar_geo_v1',
+                  sender_name: currentUser.name,
+                  sender_avatar: currentUser.avatar || '/logo.svg',
+                  sender_pronouns: cleanMyPin,
+                  text: JSON.stringify(coords)
+                },
+                { onConflict: 'id' }
+              )
+              .then(() => {});
+          }
+          resolve(coords);
+        },
+        () => {
+          setGpsStatus('denied');
+          resolve(myCoords);
+        },
+        { enableHighAccuracy: false, timeout: 8000, maximumAge: 180000 }
+      );
+    });
+  };
+
+  const fetchNearby = async (coordsOverride?: GeoCoords | null) => {
     if (!currentUser.radarVisible) return;
     setIsRefreshing(true);
     try {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('radar_visible', true);
+      const activeCoords = coordsOverride !== undefined ? coordsOverride : myCoords;
+      const [{ data, error }, { data: geoRows }] = await Promise.all([
+        supabase.from('profiles').select('*').eq('radar_visible', true),
+        supabase
+          .from('chat_messages')
+          .select('sender_pronouns, text')
+          .eq('community_id', 'radar_geo_v1')
+      ]);
+
+      const geoByPin = new Map<string, GeoCoords>();
+      (geoRows || []).forEach((row: any) => {
+        const pinKey = String(row.sender_pronouns || '').toUpperCase().trim();
+        if (!pinKey || !row.text) return;
+        try {
+          const parsed = JSON.parse(row.text) as GeoCoords;
+          if (typeof parsed.lat === 'number' && typeof parsed.lng === 'number') {
+            geoByPin.set(pinKey, parsed);
+          }
+        } catch {}
+      });
 
       if (!error && data) {
-        const filtered = data.filter((p: any) => p.id !== currentUser.id && p.pin?.toUpperCase() !== currentUser.pin?.toUpperCase());
+        const cleanMyPin = (currentUser.pin || '').toUpperCase().trim();
+        const filtered = data.filter(
+          (p: any) => p.id !== currentUser.id && String(p.pin || '').toUpperCase().trim() !== cleanMyPin
+        );
         setNearbyUsers(
           filtered.map((p: any) => {
-            const charSum = (p.id || p.pin || '').split('').reduce((acc: number, c: string) => acc + c.charCodeAt(0), 0);
-            const distance = Number(((charSum % 25 + 3) / 10).toFixed(1));
+            const pPin = String(p.pin || '').toUpperCase().trim();
+            const peerCoords = geoByPin.get(pPin) || null;
+            const realDistance =
+              activeCoords && peerCoords ? haversineKm(activeCoords, peerCoords) : null;
             return {
               id: p.id,
               name: p.name,
@@ -68,7 +169,7 @@ export const RadarBurbujasModal: React.FC<RadarBurbujasModalProps> = ({
               currentSong: p.current_song || '',
               allowWhatsAppBridge: !!p.allow_whatsapp_bridge,
               stories: [],
-              distanceKm: distance,
+              distanceKm: realDistance,
               city: p.city || 'En tu cercanía'
             };
           })
@@ -84,7 +185,9 @@ export const RadarBurbujasModal: React.FC<RadarBurbujasModalProps> = ({
   useEffect(() => {
     if (!isOpen || !currentUser.radarVisible) return;
 
-    fetchNearby();
+    requestMyGps().then((coords) => {
+      fetchNearby(coords);
+    });
 
     // Suscripción Realtime a cambios en la tabla profiles para ver burbujas conectarse en vivo
     const channel = supabase
@@ -111,10 +214,15 @@ export const RadarBurbujasModal: React.FC<RadarBurbujasModalProps> = ({
 
   const isRadarActive = !!currentUser.radarVisible;
 
-  // Ordenar personas por distancia más cercana primero
-  const sortedNearbyUsers = [...nearbyUsers].sort((a, b) => a.distanceKm - b.distanceKm);
+  // Ordenar personas por distancia real más cercana primero (los sin GPS al final)
+  const sortedNearbyUsers = [...nearbyUsers].sort((a, b) => {
+    if (a.distanceKm !== null && b.distanceKm !== null) return a.distanceKm - b.distanceKm;
+    if (a.distanceKm !== null) return -1;
+    if (b.distanceKm !== null) return 1;
+    return a.name.localeCompare(b.name);
+  });
 
-  const handleOpenConnectModal = (user: Contact & { distanceKm: number; city: string }) => {
+  const handleOpenConnectModal = (user: NearbyBubbleUser) => {
     setSelectedBubbleUser(user);
     setIntroMessage(`¡Hola ${user.name.split(' ')[0]}! Vi tu burbuja cerca y me gustaría conectar 🫧✨`);
     setIsSendingRequest(false);
@@ -124,7 +232,10 @@ export const RadarBurbujasModal: React.FC<RadarBurbujasModalProps> = ({
     e.preventDefault();
     if (!selectedBubbleUser) return;
 
-    onSendConnectionRequest(selectedBubbleUser, introMessage.trim());
+    onSendConnectionRequest(
+      { ...selectedBubbleUser, distanceKm: selectedBubbleUser.distanceKm ?? undefined },
+      introMessage.trim()
+    );
 
     confetti({
       particleCount: 35,
@@ -174,10 +285,10 @@ export const RadarBurbujasModal: React.FC<RadarBurbujasModalProps> = ({
             {isRadarActive && (
               <button
                 type="button"
-                onClick={fetchNearby}
+                onClick={() => requestMyGps().then((c) => fetchNearby(c))}
                 disabled={isRefreshing}
                 className="p-2 text-slate-400 hover:text-cyan-400 rounded-full bg-slate-800/60 hover:bg-slate-700 transition-colors disabled:opacity-50"
-                title="Actualizar radar en vivo"
+                title="Actualizar ubicación GPS y radar en vivo"
               >
                 <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-cyan-400' : ''}`} />
               </button>
@@ -240,7 +351,16 @@ export const RadarBurbujasModal: React.FC<RadarBurbujasModalProps> = ({
             }`}>
               <div className="flex items-center gap-2 text-xs">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
-                <span className="font-bold">Tu burbuja está activa y visible</span>
+                <div>
+                  <span className="font-bold block">Tu burbuja está activa y visible</span>
+                  <span className="text-[10px] opacity-80">
+                    {gpsStatus === 'active' || myCoords
+                      ? '📍 Ubicación GPS real sincronizada'
+                      : gpsStatus === 'locating'
+                      ? '📡 Obteniendo ubicación GPS...'
+                      : '⚠️ Activa el permiso de ubicación para medir km reales'}
+                  </span>
+                </div>
               </div>
               <button
                 type="button"
@@ -288,9 +408,9 @@ export const RadarBurbujasModal: React.FC<RadarBurbujasModalProps> = ({
                       {/* Icono de jabón irisado de fondo */}
                       <SingleBubbleIcon className="absolute inset-0 w-20 h-20 opacity-80 pointer-events-none" />
 
-                      {/* Distancia exacta aproximada */}
+                      {/* Distancia real por GPS (o ciudad si alguno no ha compartido ubicación) */}
                       <span className="absolute -bottom-1.5 inset-x-0 mx-auto w-fit px-2 py-0.5 rounded-full bg-slate-950/90 text-cyan-300 border border-cyan-800/60 text-[9px] font-mono font-bold shadow-md">
-                        {user.distanceKm} km
+                        {user.distanceKm !== null ? `${user.distanceKm} km` : 'Sin GPS'}
                       </span>
                     </div>
 

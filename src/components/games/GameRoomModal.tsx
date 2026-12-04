@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { X, Gamepad2, ArrowLeft, Sparkles, Users } from 'lucide-react';
+import { X, Gamepad2, ArrowLeft, Sparkles, Users, Send, Check } from 'lucide-react';
 import type { UserProfile } from '../../types';
 import { supabase } from '../../lib/supabase';
 import { SUPERADMIN_PIN } from '../../services/authService';
 import { useBackHandler } from '../../utils/navigationManager';
 import { encodeGameInvite } from '../../utils/gameInvite';
 import { encryptChatText } from '../../utils/chatCrypto';
+import { pushNotificationService } from '../../services/pushNotificationService';
 import { ChessBoardGame } from './ChessBoardGame';
 import { LudoBoardGame } from './LudoBoardGame';
 import { ConnectFourGame } from './ConnectFourGame';
@@ -105,39 +106,71 @@ export const GameRoomModal: React.FC<GameRoomModalProps> = ({
   if (!isOpen) return null;
 
   const handleSelectGame = (gameId: BurbujaGameType) => {
+    // Solo abrir la vista del juego sin crear mesa ni enviar invitación automáticamente
     setActiveGame(gameId);
+  };
 
-    // Enviar aviso discreto al chat para que la otra persona / comunidad sepa que la mesa está abierta
+  const handleSendInvite = (gameId: BurbujaGameType) => {
     const notifyKey = `${roomId}_${gameId}`;
-    if (!notifiedRoom[notifyKey] && chatChannelId) {
-      setNotifiedRoom((prev) => ({ ...prev, [notifyKey]: true }));
-      const gameMeta = GAME_CATALOG.find((g) => g.id === gameId);
-      const isFounder =
-        currentUser.pin === SUPERADMIN_PIN ||
-        currentUser.id === 'superadmin-root' ||
-        (currentUser.name || '').includes('Fundador');
+    if (notifiedRoom[notifyKey] || !chatChannelId) return;
 
-      const inviteEncoded = encodeGameInvite({
-        gameId,
-        gameName: gameMeta?.name || 'Juego',
-        emoji: gameMeta?.emoji || '🎮',
-        status: 'pending',
-        hostName: currentUser.name
-      });
+    setNotifiedRoom((prev) => ({ ...prev, [notifyKey]: true }));
+    const gameMeta = GAME_CATALOG.find((g) => g.id === gameId);
+    const isFounder =
+      currentUser.pin === SUPERADMIN_PIN ||
+      currentUser.id === 'superadmin-root' ||
+      (currentUser.name || '').includes('Fundador');
 
-      encryptChatText(chatChannelId, inviteEncoded).then((encInvite) => {
-        supabase
-          .from('chat_messages')
-          .insert({
-            id: `game-inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            community_id: chatChannelId,
-            sender_name: isFounder ? 'Burbuja LGBTIQ' : currentUser.name,
-            sender_avatar: isFounder ? '/logo.svg' : (currentUser.avatar || '/logo.svg'),
-            sender_pronouns: isFounder ? 'Oficial' : (currentUser.pronouns || ''),
-            text: encInvite
-          })
-          .then(() => {});
+    const inviteEncoded = encodeGameInvite({
+      gameId,
+      gameName: gameMeta?.name || 'Juego',
+      emoji: gameMeta?.emoji || '🎮',
+      status: 'pending',
+      hostName: currentUser.name
+    });
+
+    encryptChatText(chatChannelId, inviteEncoded).then((encInvite) => {
+      supabase
+        .from('chat_messages')
+        .insert({
+          id: `game-inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          community_id: chatChannelId,
+          sender_name: isFounder ? 'Burbuja LGBTIQ' : currentUser.name,
+          sender_avatar: isFounder ? '/logo.svg' : (currentUser.avatar || '/logo.svg'),
+          sender_pronouns: isFounder ? 'Oficial' : (currentUser.pronouns || ''),
+          text: encInvite
+        })
+        .then(() => {});
+    });
+
+    const myPin = (currentUser.pin || '').toUpperCase().trim();
+    if (isCommunity) {
+      pushNotificationService.sendBackgroundPush({
+        targetCommunityId: chatChannelId,
+        excludePin: myPin,
+        title: `🎮 Partida en ${roomTitle}`,
+        body: `${currentUser.name} ha empezado una partida de ${gameMeta?.emoji || '🎮'} ${gameMeta?.name || 'Juego'}. ¡Únete!`,
+        type: 'community_message',
+        communityId: chatChannelId,
+        senderPin: myPin,
+        tag: `game-invite-${roomId}-${gameId}`
       });
+    } else if (chatChannelId.startsWith('dm_')) {
+      const dmParts = chatChannelId.replace(/^dm_/i, '').split('_');
+      const peerPin = dmParts
+        .map((p) => p.toUpperCase().trim())
+        .find((p) => p && p !== myPin && p !== myPin.replace(/[^A-Z0-9]/g, ''));
+      if (peerPin) {
+        pushNotificationService.sendBackgroundPush({
+          targetPins: [peerPin],
+          excludePin: myPin,
+          title: '🎮 Invitación a jugar',
+          body: `${currentUser.name} te ha invitado a jugar ${gameMeta?.emoji || '🎮'} ${gameMeta?.name || 'Juego'}.`,
+          type: 'direct_message',
+          senderPin: myPin,
+          tag: `game-invite-${roomId}-${gameId}`
+        });
+      }
     }
   };
 
@@ -172,14 +205,45 @@ export const GameRoomModal: React.FC<GameRoomModalProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onClose}
-          className="p-2 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-white cursor-pointer shrink-0"
-          title="Salir del juego"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {activeGame && chatChannelId && (
+            <button
+              type="button"
+              disabled={!!notifiedRoom[`${roomId}_${activeGame}`]}
+              onClick={() => handleSendInvite(activeGame)}
+              className={`keep-white px-3 py-1.5 rounded-full text-[11px] font-black flex items-center gap-1.5 transition-all active:scale-95 shadow-sm cursor-pointer disabled:cursor-default ${
+                notifiedRoom[`${roomId}_${activeGame}`]
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-gradient-to-r from-indigo-600 to-cyan-600 hover:brightness-110 text-white'
+              }`}
+              title={
+                isCommunity
+                  ? 'Enviar invitación al chat de la comunidad'
+                  : 'Enviar solicitud de partida al chat privado'
+              }
+            >
+              {notifiedRoom[`${roomId}_${activeGame}`] ? (
+                <>
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Invitado</span>
+                </>
+              ) : (
+                <>
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{isCommunity ? 'Invitar sala' : 'Invitar'}</span>
+                </>
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-white cursor-pointer shrink-0"
+            title="Salir del juego"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Cuerpo */}
@@ -192,7 +256,7 @@ export const GameRoomModal: React.FC<GameRoomModalProps> = ({
                 Juega en vivo sin salir del chat
               </p>
               <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-                Elige un juego para abrir la mesa. Usa la burbuja flotante 💬 de abajo para chatear mientras juegas.
+                Explora cualquier juego libremente. Cuando quieras jugar, toca el botón <strong>Invitar</strong> arriba para enviar la solicitud al chat.
                 {isCommunity ? ' Si la mesa se llena, los demás miembros pueden entrar a ver en vivo.' : ''}
               </p>
             </div>

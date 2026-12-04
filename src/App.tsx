@@ -3963,8 +3963,8 @@ export function App() {
                 onOpenCreateCommunity={() => setIsCreateCommunityOpen(true)}
                 onOpenExplore={() => setIsExploreOpen(true)}
                 onTogglePinCommunity={handleTogglePinCommunity}
-                onOpenManageCommunity={() => {
-                  setManagingCommunity(selectedCommunity);
+                onOpenManageCommunity={(comm) => {
+                  setManagingCommunity(comm || selectedCommunity);
                   setIsCommunityRolesOpen(true);
                 }}
                 onMuteMember={handleMuteMember}

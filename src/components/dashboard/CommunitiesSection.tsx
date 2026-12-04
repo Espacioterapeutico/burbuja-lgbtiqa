@@ -13,6 +13,7 @@ interface CommunitiesSectionProps {
   onOpenCreateCommunity?: () => void;
   onOpenExplore?: () => void;
   onTogglePinCommunity?: (commId: string) => void;
+  onManageCommunity?: (comm: Community) => void;
 }
 
 export const CommunitiesSection: React.FC<CommunitiesSectionProps> = ({
@@ -23,7 +24,8 @@ export const CommunitiesSection: React.FC<CommunitiesSectionProps> = ({
   onSelectCommunity,
   onOpenCreateCommunity,
   onOpenExplore,
-  onTogglePinCommunity
+  onTogglePinCommunity,
+  onManageCommunity
 }) => {
   // Filtrar solo las comunidades a las que el usuario sí está agregado / unido
   const joinedCommunities = communities.filter(c => {
@@ -97,6 +99,7 @@ export const CommunitiesSection: React.FC<CommunitiesSectionProps> = ({
             theme={theme}
             onSelectCommunity={onSelectCommunity}
             onTogglePinCommunity={onTogglePinCommunity}
+            onManageCommunity={onManageCommunity}
           />
         ))}
 

@@ -1084,8 +1084,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           </button>
         )}
 
-        {/* Nombre de la Comunidad y Miembros - Siempre blanco y legible en cualquier tema */}
-        <div className="flex items-center gap-2 min-w-0 px-3.5 py-1.5 rounded-full bg-black/75 backdrop-blur-md border border-white/20 text-center shadow-lg community-feed-header">
+        {/* Nombre de la Comunidad y Miembros - Tocar abre el perfil, miembros y ajustes */}
+        <button
+          type="button"
+          onClick={() => onOpenManageCommunity?.()}
+          className="flex items-center gap-2 min-w-0 px-3.5 py-1.5 rounded-full bg-black/75 hover:bg-black/90 backdrop-blur-md border border-white/20 text-center shadow-lg community-feed-header cursor-pointer select-none transition-transform active:scale-95"
+          title="Ver perfil, miembros y ajustes de la comunidad"
+        >
           {selectedCommunity.icon?.startsWith('data:') || selectedCommunity.icon?.startsWith('http') || selectedCommunity.icon?.startsWith('/') ? (
             <img src={selectedCommunity.icon} alt={selectedCommunity.name} className="w-5 h-5 rounded-md object-cover shrink-0" />
           ) : (
@@ -1105,7 +1110,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               {selectedCommunity.memberCount} miembros
             </p>
           </div>
-        </div>
+        </button>
 
         {/* Botón Juegos 🎮 + Chat Grupal / Quorum */}
         <div className="flex items-center gap-1.5">

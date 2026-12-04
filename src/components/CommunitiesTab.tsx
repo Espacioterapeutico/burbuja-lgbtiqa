@@ -35,7 +35,7 @@ interface CommunitiesTabProps {
   onOpenCreateCommunity: () => void;
   onOpenExplore: () => void;
   onTogglePinCommunity?: (commId: string) => void;
-  onOpenManageCommunity?: () => void;
+  onOpenManageCommunity?: (comm?: Community) => void;
   onMuteMember?: (communityId: string, userId: string, muteDurationText: string | null) => void;
   onAddContact?: (contact: Contact) => void;
   onOpenReport?: (contact: Contact) => void;
@@ -244,6 +244,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
         onOpenCreateCommunity={onOpenCreateCommunity}
         onOpenExplore={onOpenExplore}
         onTogglePinCommunity={onTogglePinCommunity}
+        onManageCommunity={(c) => onOpenManageCommunity?.(c)}
       />
     </div>
   );

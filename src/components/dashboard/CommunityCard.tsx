@@ -10,6 +10,7 @@ interface CommunityCardProps {
   theme: 'dark' | 'light';
   onSelectCommunity: (comm: Community) => void;
   onTogglePinCommunity?: (commId: string) => void;
+  onManageCommunity?: (comm: Community) => void;
   isExploreMode?: boolean;
   onJoinCommunity?: (comm: Community) => void;
 }
@@ -21,6 +22,7 @@ export const CommunityCard: React.FC<CommunityCardProps> = ({
   theme,
   onSelectCommunity,
   onTogglePinCommunity,
+  onManageCommunity,
   isExploreMode = false,
   onJoinCommunity
 }) => {
@@ -262,15 +264,36 @@ export const CommunityCard: React.FC<CommunityCardProps> = ({
               </div>
             )}
 
-            {/* Botón para Entrar */}
-            <div className="pt-1">
+            {/* Botones de Acción: Miembros/Ajustes y Entrar */}
+            <div className="pt-1 space-y-2">
+              {!isExploreMode && onManageCommunity && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDescriptionModal(false);
+                    onManageCommunity(comm);
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-white border border-slate-300 dark:border-slate-700 font-bold text-xs transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {myRoleInComm === 'admin' ? (
+                    <Crown className="w-4 h-4 text-amber-500" />
+                  ) : (
+                    <Users className="w-4 h-4 text-pink-500" />
+                  )}
+                  <span>
+                    {myRoleInComm === 'admin'
+                      ? 'Miembros, Ajustes y Eliminar'
+                      : 'Ver Miembros y Opciones'}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
                   setShowDescriptionModal(false);
                   onSelectCommunity(comm);
                 }}
-                className="w-full py-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-bold text-xs shadow-md transition-all active:scale-95 flex items-center justify-center gap-2"
+                className="keep-white w-full py-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-bold text-xs shadow-md transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
               >
                 <span>Entrar a la Comunidad</span>
                 <ArrowRight className="w-4 h-4" />

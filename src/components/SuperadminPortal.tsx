@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { 
   ShieldCheck, 
   Users, 
@@ -17,9 +17,29 @@ import {
   Snowflake, 
   Flame, 
   Send,
-  Download
+  Download,
+  Smartphone,
+  RefreshCw,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import type { UserReport, Community, ManagedUser, GlobalBroadcast } from '../types';
+import { SUPERADMIN_PIN } from '../services/authService';
+
+interface FcmStatsResponse {
+  ok: boolean;
+  totalDevices: number;
+  uniqueUsers: number;
+  byPlatform: {
+    android: number;
+    ios: number;
+    desktop: number;
+    other: number;
+  };
+  activePins: string[];
+  devices: { userPin: string; deviceInfo: string; updatedAt: string | null }[];
+  error?: string;
+}
 
 interface SuperadminPortalProps {
   reports: UserReport[];
@@ -48,6 +68,38 @@ export const SuperadminPortal: React.FC<SuperadminPortalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'usuarios' | 'denuncias' | 'comunidades' | 'comunicados'>('usuarios');
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+
+  // --- MONITOR FCM EN VIVO ---
+  const [fcmStats, setFcmStats] = useState<FcmStatsResponse | null>(null);
+  const [fcmLoading, setFcmLoading] = useState(false);
+  const [fcmError, setFcmError] = useState<string | null>(null);
+  const [showFcmDevices, setShowFcmDevices] = useState(false);
+
+  const loadFcmStats = useCallback(async () => {
+    setFcmLoading(true);
+    setFcmError(null);
+    try {
+      const res = await fetch('/api/fcm-stats', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminPin: SUPERADMIN_PIN })
+      });
+      const data = (await res.json()) as FcmStatsResponse;
+      if (res.ok && data.ok) {
+        setFcmStats(data);
+      } else {
+        setFcmError(data.error || 'No se pudo consultar FCM.');
+      }
+    } catch {
+      setFcmError('Disponible solo en producción (Vercel).');
+    } finally {
+      setFcmLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadFcmStats();
+  }, [loadFcmStats]);
 
   // --- TAB USUARIOS STATE ---
   const [userSearch, setUserSearch] = useState('');
@@ -248,6 +300,119 @@ export const SuperadminPortal: React.FC<SuperadminPortalProps> = ({
         {/* ======================= PESTAÑA 1: USUARIOS ======================= */}
         {activeTab === 'usuarios' && (
           <div className="space-y-5 animate-in fade-in duration-150">
+            {/* Tarjeta en vivo de Dispositivos / Usuarios activos con Notificaciones Push (FCM) */}
+            <div className="p-4 rounded-2xl bg-gradient-to-br from-indigo-950/70 via-slate-900 to-purple-950/60 border border-indigo-500/35 shadow-lg space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-cyan-500 to-indigo-600 flex items-center justify-center text-white shadow-md">
+                    <BellRing className="w-4.5 h-4.5" />
+                  </div>
+                  <div>
+                    <h3 className="text-xs font-black text-white flex items-center gap-1.5">
+                      <span>Notificaciones Push Activas (FCM)</span>
+                      <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[9px] font-black border border-emerald-500/30">
+                        EN VIVO
+                      </span>
+                    </h3>
+                    <p className="text-[10px] text-slate-400">
+                      Teléfonos y usuarios que reciben alertas en segundo plano
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  {fcmStats && fcmStats.devices.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowFcmDevices((v) => !v)}
+                      className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <Smartphone className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>{showFcmDevices ? 'Ocultar lista' : 'Ver dispositivos'}</span>
+                      {showFcmDevices ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={fcmLoading}
+                    onClick={loadFcmStats}
+                    className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer disabled:opacity-50"
+                    title="Actualizar conteo FCM"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${fcmLoading ? 'animate-spin' : ''}`} />
+                  </button>
+                </div>
+              </div>
+
+              {fcmError ? (
+                <p className="text-[11px] text-amber-300 font-semibold">{fcmError}</p>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
+                    <span className="text-[10px] text-slate-400 font-bold block">Teléfonos activos</span>
+                    <span className="text-xl font-black text-cyan-300">
+                      {fcmLoading && !fcmStats ? '…' : fcmStats?.totalDevices ?? 0}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
+                    <span className="text-[10px] text-slate-400 font-bold block">Usuarios con Push</span>
+                    <span className="text-xl font-black text-emerald-300">
+                      {fcmLoading && !fcmStats ? '…' : fcmStats?.uniqueUsers ?? 0}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
+                    <span className="text-[10px] text-slate-400 font-bold block">🤖 Android</span>
+                    <span className="text-xl font-black text-white">
+                      {fcmLoading && !fcmStats ? '…' : fcmStats?.byPlatform.android ?? 0}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
+                    <span className="text-[10px] text-slate-400 font-bold block">🍎 iPhone / iOS</span>
+                    <span className="text-xl font-black text-pink-300">
+                      {fcmLoading && !fcmStats ? '…' : fcmStats?.byPlatform.ios ?? 0}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 col-span-2 sm:col-span-1">
+                    <span className="text-[10px] text-slate-400 font-bold block">💻 PC / Web</span>
+                    <span className="text-xl font-black text-purple-300">
+                      {fcmLoading && !fcmStats ? '…' : (fcmStats?.byPlatform.desktop ?? 0) + (fcmStats?.byPlatform.other ?? 0)}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {showFcmDevices && fcmStats && fcmStats.devices.length > 0 && (
+                <div className="pt-2 border-t border-slate-800/80 max-h-48 overflow-y-auto space-y-1.5">
+                  {fcmStats.devices.map((dev, idx) => {
+                    const matchedUser = users.find((u) => (u.pin || '').toUpperCase().trim() === dev.userPin);
+                    return (
+                      <div
+                        key={`${dev.userPin}-${idx}`}
+                        className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-950/60 border border-slate-800/80 text-[11px]"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                          <span className="font-bold text-white truncate">
+                            {matchedUser?.name || (dev.userPin === SUPERADMIN_PIN ? 'Burbuja LGBTIQ (Oficial)' : dev.userPin)}
+                          </span>
+                          <span className="font-mono text-[10px] text-slate-400 shrink-0">{dev.userPin}</span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0 text-[10px]">
+                          <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-200 font-bold">
+                            {dev.deviceInfo}
+                          </span>
+                          {dev.updatedAt && (
+                            <span className="text-slate-500 hidden sm:inline">
+                              {new Date(dev.updatedAt).toLocaleDateString('es-VE', { day: '2-digit', month: 'short' })}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             {/* Barra de Filtros y Buscador */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
               <div className="relative flex-1 max-w-md">

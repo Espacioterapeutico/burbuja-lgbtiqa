@@ -95,6 +95,7 @@ interface GlobalModalsProps {
   onToggleCommunityFreeze?: (commId: string) => void;
   onSendBroadcast?: (broadcast: GlobalBroadcast) => void;
   onLeaveCommunity?: (communityId: string) => void;
+  onDeleteCommunity?: (communityId: string) => void;
   onDeleteContact?: (contact: Contact) => void;
   onBlockContact?: (contact: Contact, reason?: string) => void;
   onOpenReportContact?: (contact: Contact) => void;
@@ -168,6 +169,7 @@ export const GlobalModals: React.FC<GlobalModalsProps> = ({
   onToggleCommunityFreeze,
   onSendBroadcast,
   onLeaveCommunity,
+  onDeleteCommunity,
   onDeleteContact,
   onBlockContact,
   onOpenReportContact,
@@ -290,6 +292,7 @@ export const GlobalModals: React.FC<GlobalModalsProps> = ({
           onAddMemberByPin={onAddMemberByPin}
           onOpenReportMember={onOpenReportMember}
           onLeaveCommunity={onLeaveCommunity}
+          onDeleteCommunity={onDeleteCommunity}
         />
       )}
       {/* Radar de Burbujas Modal (Exploración Geográfica & Cercanía) */}

@@ -1279,6 +1279,29 @@ export function App() {
           const cleanMyPin = currentUser.pin.toUpperCase().trim();
           const unhyphenMyPin = cleanMyPin.replace(/[^A-Z0-9]/g, '');
 
+          if (m && m.community_id && m.community_id.startsWith('comm_deleted_')) {
+            const deletedCommId = m.community_id.slice('comm_deleted_'.length);
+            const actorPin = String(m.sender_pronouns || '').toUpperCase().trim();
+            const targetComm = communitiesRef.current.find((c) => c.id === deletedCommId);
+            if (targetComm && actorPin !== cleanMyPin) {
+              const wasMember =
+                !!targetComm.isJoined ||
+                !!targetComm.members?.some((mem) => mem.userId === currentUser.id);
+              if (wasMember) {
+                triggerMsnToast({
+                  id: `toast-comm-del-${deletedCommId}`,
+                  title: '🫧 Comunidad eliminada',
+                  message: `La comunidad "${m.text || targetComm.name}" fue eliminada por ${m.sender_name || 'un administrador'}.`,
+                  avatar: m.sender_avatar || '/logo.svg'
+                });
+              }
+              setCommunities((prev) => prev.filter((c) => c.id !== deletedCommId));
+              setPosts((prev) => prev.filter((p) => p.communityId !== deletedCommId));
+              setSelectedCommunity((prev) => (prev.id === deletedCommId ? emptyCommunityFallback : prev));
+            }
+            return;
+          }
+
           if (m && m.community_id && m.community_id.startsWith('post_like_')) {
             const likedPostId = m.community_id.slice('post_like_'.length);
             const actorPin = String(m.sender_pronouns || '').toUpperCase().trim();
@@ -3362,6 +3385,74 @@ export function App() {
     });
   };
 
+  const handleDeleteCommunity = async (communityId: string) => {
+    const targetComm = communities.find((c) => c.id === communityId);
+    const commName = targetComm?.name || 'la comunidad';
+    const myCleanPin = (currentUser.pin || '').toUpperCase().trim();
+
+    // 1. Avisar primero a TODOS los miembros (antes de borrar community_members) vía FCM + aviso en vivo
+    try {
+      await pushNotificationService.sendBackgroundPush({
+        targetCommunityId: communityId,
+        excludePin: myCleanPin,
+        title: '🫧 Comunidad eliminada',
+        body: `La comunidad "${commName}" fue eliminada por ${currentUser.name}.`,
+        type: 'broadcast',
+        communityId,
+        senderPin: myCleanPin,
+        tag: `comm-deleted-${communityId}`
+      });
+    } catch {}
+
+    try {
+      await supabase.from('chat_messages').insert({
+        id: `comm-del-${communityId}-${Date.now()}`,
+        community_id: `comm_deleted_${communityId}`,
+        sender_name: currentUser.name,
+        sender_avatar: currentUser.avatar || '/logo.svg',
+        sender_pronouns: myCleanPin,
+        text: commName
+      });
+    } catch {}
+
+    // 2. Eliminar publicaciones, chat grupal, membresías y la comunidad en Supabase
+    try {
+      await Promise.all([
+        supabase.from('chat_messages').delete().eq('community_id', `post_${communityId}`),
+        supabase.from('chat_messages').delete().eq('community_id', communityId),
+        supabase.from('community_members').delete().eq('community_id', communityId)
+      ]);
+      await supabase.from('communities').delete().eq('id', communityId);
+    } catch (err) {
+      console.warn('Error eliminando comunidad en Supabase:', err);
+    }
+
+    // 3. Limpiar estado local y cachés
+    setCommunities((prev) => {
+      const next = prev.filter((c) => c.id !== communityId);
+      try {
+        localStorage.setItem('burbuja_cached_communities_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    setPosts((prev) => prev.filter((p) => p.communityId !== communityId));
+    setSelectedCommunity((prev) => (prev.id === communityId ? emptyCommunityFallback : prev));
+    setManagingCommunity((prev) => (prev?.id === communityId ? null : prev));
+
+    try {
+      const savedJoined = JSON.parse(localStorage.getItem(`burbuja_joined_communities_${currentUser.id}`) || '[]');
+      const filtered = savedJoined.filter((id: string) => id !== communityId);
+      localStorage.setItem(`burbuja_joined_communities_${currentUser.id}`, JSON.stringify(filtered));
+    } catch {}
+
+    triggerMsnToast({
+      id: `toast-delete-comm-${Date.now()}`,
+      title: '🗑️ Comunidad eliminada',
+      message: `"${commName}" fue eliminada y se avisó a sus miembros.`,
+      avatar: currentUser.avatar || '/logo.svg'
+    });
+  };
+
   const handleToggleUserEnabled = (userId: string) => {
     setManagedUsers(prev => {
       const target = prev.find(u => u.id === userId);
@@ -4077,6 +4168,7 @@ export function App() {
         onUpdateStatus={handleUpdateStatus}
         onUpdateProfile={handleUpdateProfile}
         onLeaveCommunity={handleLeaveCommunity}
+        onDeleteCommunity={handleDeleteCommunity}
       />
 
       {/* Modal de Explorar Comunidades */}

@@ -16,8 +16,10 @@ import {
   AlertTriangle,
   Users,
   Search,
-  LogOut
+  LogOut,
+  Trash2
 } from 'lucide-react';
+import { SUPERADMIN_PIN } from '../services/authService';
 import type { 
   Community, 
   CommunityMember, 
@@ -41,6 +43,7 @@ interface CommunityRolesModalProps {
   onAddMemberByPin: (communityId: string, pin: string) => boolean;
   onOpenReportMember: (member: CommunityMember) => void;
   onLeaveCommunity?: (communityId: string) => void;
+  onDeleteCommunity?: (communityId: string) => void;
 }
 
 const PRESET_ICONS = ['🌆', '🎬', '🏳️‍⚧️', '📖', '🎨', '☕', '🌿', '🪩', '💜', '📢', '🤝', '🏕️', '⚽', '💻', '✨'];
@@ -59,13 +62,14 @@ export const CommunityRolesModal: React.FC<CommunityRolesModalProps> = ({
   onRejectRequest,
   onAddMemberByPin,
   onOpenReportMember,
-  onLeaveCommunity
+  onLeaveCommunity,
+  onDeleteCommunity
 }) => {
   // Determine current user's role in this community
   const myMemberRecord = community.members?.find(m => m.userId === currentUser.id);
   const myRole: CommunityRole = myMemberRecord?.role || (community.creatorId === currentUser.id ? 'admin' : 'participante');
 
-  const isAdmin = myRole === 'admin';
+  const isAdmin = myRole === 'admin' || currentUser.pin?.toUpperCase().trim() === SUPERADMIN_PIN;
   const isModerator = myRole === 'moderador';
   const canModerate = isAdmin || isModerator;
 
@@ -74,6 +78,7 @@ export const CommunityRolesModal: React.FC<CommunityRolesModalProps> = ({
   const [addPinInput, setAddPinInput] = useState('');
   const [addPinFeedback, setAddPinFeedback] = useState<string | null>(null);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   // Group settings draft (Admin only)
   const [editName, setEditName] = useState(community.name);
@@ -832,20 +837,79 @@ export const CommunityRolesModal: React.FC<CommunityRolesModalProps> = ({
           </div>
         )}
 
-        {/* Botón Abandonar Comunidad */}
-        <div className="pt-4 border-t border-slate-800/80 flex items-center justify-between">
-          <p className="text-[11px] text-slate-500">
-            ¿Ya no deseas pertenecer a este grupo?
-          </p>
-          <button
-            type="button"
-            onClick={() => setShowLeaveConfirm(true)}
-            className="px-3.5 py-2 rounded-xl bg-rose-950/40 hover:bg-rose-900/60 border border-rose-800/60 text-rose-300 text-xs font-bold transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer shadow-sm"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Abandonar Comunidad</span>
-          </button>
+        {/* Zona de Salida / Eliminación de Comunidad */}
+        <div className="pt-4 border-t border-slate-800/80 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] text-slate-500">
+              ¿Ya no deseas pertenecer a este grupo?
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowLeaveConfirm(true)}
+              className="px-3.5 py-2 rounded-xl bg-rose-950/40 hover:bg-rose-900/60 border border-rose-800/60 text-rose-300 text-xs font-bold transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer shadow-sm shrink-0"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Abandonar</span>
+            </button>
+          </div>
+
+          {isAdmin && onDeleteCommunity && (
+            <div className="p-3.5 rounded-2xl bg-rose-950/35 border border-rose-700/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div>
+                <p className="text-xs font-black text-rose-300 flex items-center gap-1.5">
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Eliminar Comunidad (Admin)</span>
+                </p>
+                <p className="text-[10px] text-slate-400 mt-0.5">
+                  Borra la comunidad permanentemente y envía un aviso a todos sus miembros.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDeleteConfirm(true)}
+                className="keep-white px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer shadow-md shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Eliminar Comunidad</span>
+              </button>
+            </div>
+          )}
         </div>
+
+        {/* Modal de Confirmación para Eliminar Comunidad */}
+        {showDeleteConfirm && (
+          <div className="fixed inset-0 z-70 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in">
+            <div className="w-full max-w-sm rounded-3xl bg-slate-900 border border-rose-500 p-5 shadow-2xl space-y-3 text-left animate-in zoom-in-95">
+              <h4 className="font-black text-white text-sm flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-400" />
+                <span>¿Eliminar «{community.name}»?</span>
+              </h4>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Esta acción eliminará la comunidad, sus publicaciones y su chat grupal para todos los miembros. Se enviará una notificación automática a los miembros avisando que la comunidad fue eliminada.
+              </p>
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowDeleteConfirm(false)}
+                  className="flex-1 py-2 bg-slate-800 text-slate-300 text-xs font-bold rounded-xl cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDeleteCommunity?.(community.id);
+                    setShowDeleteConfirm(false);
+                    onClose();
+                  }}
+                  className="keep-white flex-1 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-black rounded-xl shadow transition-transform active:scale-95 cursor-pointer"
+                >
+                  Sí, Eliminar
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Modal de Confirmación para Abandonar Comunidad */}
         {showLeaveConfirm && (

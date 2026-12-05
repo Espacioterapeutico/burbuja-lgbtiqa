@@ -11,9 +11,11 @@ import { ChessBoardGame } from './ChessBoardGame';
 import { LudoBoardGame } from './LudoBoardGame';
 import { ConnectFourGame } from './ConnectFourGame';
 import { UnoCardGame } from './UnoCardGame';
+import { TicTacToeGame } from './TicTacToeGame';
+import { BattleshipGame } from './BattleshipGame';
 import { FloatingGameChatBubble } from './FloatingGameChatBubble';
 
-export type BurbujaGameType = 'chess' | 'ludo' | 'connect4' | 'uno';
+export type BurbujaGameType = 'chess' | 'ludo' | 'connect4' | 'uno' | 'tictactoe' | 'battleship';
 
 interface GameRoomModalProps {
   isOpen: boolean;
@@ -65,6 +67,22 @@ const GAME_CATALOG: {
     players: '2 a 4 jugadores + espectadores',
     desc: 'Cartas +2, +4, reversa, salta turno y comodines en vivo.',
     gradient: 'from-rose-600 via-emerald-500 to-blue-600'
+  },
+  {
+    id: 'tictactoe',
+    name: 'La Vieja (Tres en Raya)',
+    emoji: '⭕',
+    players: '2 jugadores + espectadores',
+    desc: 'Partidas rápidas de ❌ vs ⭕ con marcador y racha de victorias.',
+    gradient: 'from-pink-600 via-fuchsia-600 to-cyan-500'
+  },
+  {
+    id: 'battleship',
+    name: 'Batalla Naval',
+    emoji: '🚢',
+    players: '2 jugadores + espectadores',
+    desc: 'Coloca tu flota en el mar 8×8 y hunde los barcos rivales por turnos.',
+    gradient: 'from-sky-600 via-blue-700 to-indigo-800'
   }
 ];
 
@@ -299,8 +317,12 @@ export const GameRoomModal: React.FC<GameRoomModalProps> = ({
           <LudoBoardGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
         ) : activeGame === 'connect4' ? (
           <ConnectFourGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
-        ) : (
+        ) : activeGame === 'uno' ? (
           <UnoCardGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
+        ) : activeGame === 'tictactoe' ? (
+          <TicTacToeGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
+        ) : (
+          <BattleshipGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
         )}
       </div>
 

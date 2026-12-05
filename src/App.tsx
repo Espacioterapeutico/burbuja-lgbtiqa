@@ -2757,10 +2757,10 @@ export function App() {
         excludePin: currentUser.pin,
         title: 'Burbuja LGBTIQA+',
         body: isZump
-          ? `${currentUser.name} te ha enviado un zumbido ⚡`
-          : `Tienes nuevos mensajes en la comunidad ${selectedCommunity.name}.`,
+          ? `${currentUser.name} ha enviado un zumbido ⚡ en ${selectedCommunity.name}`
+          : `${currentUser.name} ha mandado un mensaje en ${selectedCommunity.name}.`,
         type: isZump ? 'zump' : 'community_message',
-        icon: '/bubble-notification-icon.svg',
+        icon: '/bubble-icon-192.png',
         tag: `comm-${selectedCommunity.id}`,
         communityId: selectedCommunity.id,
         senderPin: currentUser.pin,

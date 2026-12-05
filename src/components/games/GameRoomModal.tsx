@@ -15,9 +15,11 @@ import { TicTacToeGame } from './TicTacToeGame';
 import { BattleshipGame } from './BattleshipGame';
 import { HangmanGame } from './HangmanGame';
 import { DominoGame } from './DominoGame';
+import { SplendorGame } from './SplendorGame';
+import { CatanGame } from './CatanGame';
 import { FloatingGameChatBubble } from './FloatingGameChatBubble';
 
-export type BurbujaGameType = 'chess' | 'ludo' | 'connect4' | 'uno' | 'tictactoe' | 'battleship' | 'hangman' | 'domino';
+export type BurbujaGameType = 'chess' | 'ludo' | 'connect4' | 'uno' | 'tictactoe' | 'battleship' | 'hangman' | 'domino' | 'splendor' | 'catan';
 
 interface GameRoomModalProps {
   isOpen: boolean;
@@ -101,6 +103,22 @@ const GAME_CATALOG: {
     players: '2 a 4 jugadores + espectadores',
     desc: '28 fichas clásicas con pozo, tranca, conteo de puntos y racha en vivo.',
     gradient: 'from-emerald-600 via-teal-600 to-cyan-700'
+  },
+  {
+    id: 'splendor',
+    name: 'Esplendor (Gemas Reales)',
+    emoji: '💎',
+    players: '2 a 4 jugadores + espectadores',
+    desc: 'Reúne gemas, compra cartas de desarrollo, conquista nobles y llega a 15 pts.',
+    gradient: 'from-fuchsia-600 via-purple-600 to-indigo-700'
+  },
+  {
+    id: 'catan',
+    name: 'Isla Catán (Colonos)',
+    emoji: '🏝️',
+    players: '2 a 4 jugadores + espectadores',
+    desc: 'Mapa hexagonal de 19 losetas, dados, recursos, caminos, poblados y ciudades.',
+    gradient: 'from-amber-600 via-emerald-600 to-sky-700'
   }
 ];
 
@@ -343,8 +361,12 @@ export const GameRoomModal: React.FC<GameRoomModalProps> = ({
           <BattleshipGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
         ) : activeGame === 'hangman' ? (
           <HangmanGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
-        ) : (
+        ) : activeGame === 'domino' ? (
           <DominoGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
+        ) : activeGame === 'splendor' ? (
+          <SplendorGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
+        ) : (
+          <CatanGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
         )}
       </div>
 

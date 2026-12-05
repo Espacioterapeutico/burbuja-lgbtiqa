@@ -1948,6 +1948,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsGameRoomOpen(true)}
+                className="keep-white p-2 rounded-full bg-gradient-to-tr from-pink-600 to-purple-600 hover:brightness-110 text-white border border-white/25 shadow-md transition-transform active:scale-95 cursor-pointer"
+                title="Abrir Salón de Juegos de la comunidad 🎮"
+              >
+                <Gamepad2 className="w-4 h-4" />
+              </button>
+
               {hasQuorum && !isUserMuted && (
                 <button
                   onClick={handleSendZump}

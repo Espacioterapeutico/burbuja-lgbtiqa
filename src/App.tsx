@@ -1512,8 +1512,36 @@ export function App() {
               });
             }
           }
-          // Invitación / inicio de partida en una comunidad donde participo
-          if (m && m.community_id && !m.community_id.startsWith('dm_')) {
+          // Mensajes en vivo y invitaciones de partida en comunidades donde participo
+          if (
+            m &&
+            m.community_id &&
+            !m.community_id.startsWith('dm_') &&
+            !m.community_id.startsWith('post_') &&
+            !m.community_id.startsWith('story_') &&
+            !m.community_id.startsWith('game_state_') &&
+            !m.community_id.startsWith('radar_geo_') &&
+            !m.community_id.startsWith('comm_deleted_')
+          ) {
+            const incomingCommMsg: ChatMessage = {
+              id: m.id,
+              communityId: m.community_id,
+              senderName: m.sender_name || 'Miembro',
+              senderAvatar: m.sender_avatar || '/logo.svg',
+              senderPronouns: m.sender_pronouns || '',
+              text: m.text || '',
+              timestamp: m.created_at
+                ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                : 'Ahora',
+              isZump: !!m.is_zump,
+              audioUrl: m.audio_url || undefined,
+              audioDurationSeconds: m.audio_duration_seconds || undefined,
+              imageUrl: m.image_url || undefined
+            };
+            setChatMessages((prev) =>
+              prev.some((x) => x.id === incomingCommMsg.id) ? prev : [...prev, incomingCommMsg]
+            );
+
             const commGameInvite = parseGameInvite(m.text);
             if (commGameInvite) {
               const targetComm = communitiesRef.current.find(
@@ -2729,11 +2757,11 @@ export function App() {
     media?: { audioUrl?: string; audioDurationSeconds?: number; imageUrl?: string }
   ) => {
     const newMsg: ChatMessage = {
-      id: `msg-${Date.now()}`,
+      id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       communityId: selectedCommunity.id,
       senderName: currentUser.name,
-      senderAvatar: currentUser.avatar,
-      senderPronouns: currentUser.pronouns,
+      senderAvatar: currentUser.avatar || '/logo.svg',
+      senderPronouns: currentUser.pronouns || '',
       text,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       isZump,
@@ -2742,6 +2770,27 @@ export function App() {
       imageUrl: media?.imageUrl
     };
     setChatMessages(prev => [...prev, newMsg]);
+
+    // Persistir mensaje grupal en Supabase para que no desaparezca al salir y volver a entrar
+    if (selectedCommunity.id && selectedCommunity.id !== 'none') {
+      supabase
+        .from('chat_messages')
+        .insert([{
+          id: newMsg.id,
+          community_id: selectedCommunity.id,
+          sender_name: newMsg.senderName,
+          sender_avatar: newMsg.senderAvatar,
+          sender_pronouns: newMsg.senderPronouns,
+          text: newMsg.text,
+          is_zump: !!isZump,
+          audio_url: media?.audioUrl || null,
+          audio_duration_seconds: media?.audioDurationSeconds || null,
+          image_url: media?.imageUrl || null
+        }])
+        .then(({ error }) => {
+          if (error) console.warn('Error guardando mensaje grupal en Supabase:', error.message);
+        });
+    }
 
     // Actualizar última actividad para que el grupo suba al primer lugar de los no fijados
     const nowIso = new Date().toISOString();

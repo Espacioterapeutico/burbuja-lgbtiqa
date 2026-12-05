@@ -202,6 +202,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const [isGameRoomOpen, setIsGameRoomOpen] = useState(false);
   const [selectedGameType, setSelectedGameType] = useState<BurbujaGameType | null>(null);
   const [gameInviteOverrides, setGameInviteOverrides] = useState<Record<string, GameInviteStatus>>({});
+  const [inspectedChatMsg, setInspectedChatMsg] = useState<ChatMessage | null>(null);
+  const [commReadReceipts, setCommReadReceipts] = useState<
+    Record<string, { pin: string; name: string; avatar: string; readAtMs: number }>
+  >({});
   const [isMediaMenuOpen, setIsMediaMenuOpen] = useState(false);
   const [isStudioOpen, setIsStudioOpen] = useState(false);
   const [studioInitialMode, setStudioInitialMode] = useState<PostType>('image');
@@ -306,6 +310,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   // Manejo de gestos y botón atrás dentro de la vista de comunidad
   useBackHandler('community-zoom-image', !!zoomImage, () => setZoomImage(null), 40);
   useBackHandler('community-direct-chat-user', !!activeDirectChatUser, () => setActiveDirectChatUser(null), 35);
+  useBackHandler('community-inspected-msg', !!inspectedChatMsg, () => setInspectedChatMsg(null), 35);
   useBackHandler('community-selected-chat-user', !!selectedChatUser, () => setSelectedChatUser(null), 30);
   useBackHandler('community-metrics', !!selectedPostMetrics, () => setSelectedPostMetrics(null), 30);
   useBackHandler('community-comments', !!activeCommentsPostId, () => setActiveCommentsPostId(null), 25);
@@ -728,6 +733,59 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       wordsReplaced
     };
   };
+
+  const refreshReadReceipts = () => {
+    if (!selectedCommunity?.id || selectedCommunity.id === 'none') return;
+    supabase
+      .from('chat_messages')
+      .select('sender_name, sender_avatar, sender_pronouns, text, created_at')
+      .eq('community_id', `comm_read_${selectedCommunity.id}`)
+      .then(({ data }) => {
+        if (!data) return;
+        const next: Record<string, { pin: string; name: string; avatar: string; readAtMs: number }> = {};
+        data.forEach((row: any) => {
+          const pin = String(row.sender_pronouns || '').toUpperCase().trim();
+          if (!pin) return;
+          let readAtMs = row.created_at ? new Date(row.created_at).getTime() : 0;
+          try {
+            const parsed = JSON.parse(row.text || '{}');
+            if (typeof parsed.readAtMs === 'number') readAtMs = parsed.readAtMs;
+          } catch {}
+          next[pin] = {
+            pin,
+            name: row.sender_name || pin,
+            avatar: row.sender_avatar || '/logo.svg',
+            readAtMs
+          };
+        });
+        setCommReadReceipts(next);
+      });
+  };
+
+  // Registrar lectura del chat grupal al abrirlo o recibir mensajes nuevos
+  useEffect(() => {
+    if (!isChatOpen || !selectedCommunity?.id || selectedCommunity.id === 'none') return;
+    const myCleanPin = (currentUser.pin || currentUser.id || '').toUpperCase().trim();
+    if (!myCleanPin || myCleanPin === 'BL-INVITADO') return;
+
+    const nowMs = Date.now();
+    supabase
+      .from('chat_messages')
+      .upsert(
+        {
+          id: `comm_read_${selectedCommunity.id}_${myCleanPin}`,
+          community_id: `comm_read_${selectedCommunity.id}`,
+          sender_name: currentUser.name,
+          sender_avatar: currentUser.avatar || '/logo.svg',
+          sender_pronouns: myCleanPin,
+          text: JSON.stringify({ readAtMs: nowMs })
+        },
+        { onConflict: 'id' }
+      )
+      .then(() => {
+        refreshReadReceipts();
+      });
+  }, [isChatOpen, selectedCommunity?.id, chatMessages.length, currentUser.pin, currentUser.id, currentUser.name, currentUser.avatar]);
 
   // Manejo de Audio (Grabación de Nota de Voz en Chat Grupal)
   const handleStartVoiceRecording = () => {
@@ -2092,9 +2150,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           <span>• {msg.timestamp}</span>
                         </div>
 
-                        {/* Mensaje de texto o contenido multimedia */}
+                        {/* Mensaje de texto o contenido multimedia (tocar abre Info: Entregado / Leído por) */}
                         <div
-                          className={`p-3 rounded-2xl text-xs leading-relaxed space-y-2 ${
+                          onClick={() => {
+                            refreshReadReceipts();
+                            setInspectedChatMsg(msg);
+                          }}
+                          title="Toca para ver a quién le llegó y quién lo leyó"
+                          className={`p-3 rounded-2xl text-xs leading-relaxed space-y-2 cursor-pointer active:scale-[0.99] transition-transform ${
                             isMe
                               ? 'bg-pink-600 text-white rounded-tr-none'
                               : 'bg-slate-900 border border-slate-800 text-slate-200 rounded-tl-none'
@@ -2901,6 +2964,146 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           await onPublishPost?.(payload);
         }}
       />
+
+      {/* Modal Info del Mensaje (Entregado a / Leído por) */}
+      {inspectedChatMsg && (() => {
+        const tsMatch = inspectedChatMsg.id.match(/(\d{13})/);
+        const msgTimeMs = tsMatch ? Number(tsMatch[1]) : 0;
+        const membersList = selectedCommunity.members || [];
+        const senderNameNorm = (inspectedChatMsg.senderName || '').trim().toLowerCase();
+
+        // Combinar miembros conocidos + cualquier lector registrado en commReadReceipts
+        const memberMap = new Map<string, { key: string; name: string; avatar: string; pin: string }>();
+        membersList.forEach((m) => {
+          const pin = (m.userPin || m.userId || '').toUpperCase().trim();
+          if (!pin) return;
+          if ((m.userName || '').trim().toLowerCase() === senderNameNorm) return;
+          memberMap.set(pin, {
+            key: pin,
+            name: m.userName,
+            avatar: m.userAvatar || '/logo.svg',
+            pin
+          });
+        });
+        Object.values(commReadReceipts).forEach((rec) => {
+          if ((rec.name || '').trim().toLowerCase() === senderNameNorm) return;
+          if (!memberMap.has(rec.pin)) {
+            memberMap.set(rec.pin, {
+              key: rec.pin,
+              name: rec.name,
+              avatar: rec.avatar || '/logo.svg',
+              pin: rec.pin
+            });
+          }
+        });
+
+        const readBy: { key: string; name: string; avatar: string; readTime: string }[] = [];
+        const deliveredTo: { key: string; name: string; avatar: string }[] = [];
+
+        memberMap.forEach((person) => {
+          const rec = commReadReceipts[person.pin];
+          if (rec && (msgTimeMs === 0 || rec.readAtMs >= msgTimeMs - 3000)) {
+            readBy.push({
+              key: person.key,
+              name: person.name,
+              avatar: person.avatar,
+              readTime: new Date(rec.readAtMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            });
+          } else {
+            deliveredTo.push({
+              key: person.key,
+              name: person.name,
+              avatar: person.avatar
+            });
+          }
+        });
+
+        return (
+          <div
+            onClick={() => setInspectedChatMsg(null)}
+            className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150"
+            >
+              <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <Eye className="w-4 h-4 text-cyan-500" />
+                  <span>Info del mensaje</span>
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => setInspectedChatMsg(null)}
+                  className="p-1.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4 space-y-4 max-h-[70vh] overflow-y-auto">
+                {/* Resumen del mensaje */}
+                <div className="p-3 rounded-2xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1">
+                  <div className="flex items-center justify-between text-[10px] text-slate-500 font-bold">
+                    <span>{inspectedChatMsg.senderName}</span>
+                    <span>{inspectedChatMsg.timestamp}</span>
+                  </div>
+                  <p className="text-xs text-slate-800 dark:text-slate-200 break-words">
+                    {inspectedChatMsg.text || (inspectedChatMsg.imageUrl ? '📷 Foto' : '🎙️ Nota de voz')}
+                  </p>
+                </div>
+
+                {/* Leído por */}
+                <div className="space-y-2">
+                  <p className="text-[11px] font-black uppercase tracking-wider text-cyan-600 dark:text-cyan-400 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Leído por ({readBy.length})</span>
+                  </p>
+                  {readBy.length === 0 ? (
+                    <p className="text-xs text-slate-500 italic px-1">Aún nadie más ha leído este mensaje.</p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {readBy.map((p) => (
+                        <div key={p.key} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-cyan-50 dark:bg-cyan-950/30 border border-cyan-200/70 dark:border-cyan-800/40">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <img src={p.avatar} alt={p.name} className="w-6 h-6 rounded-full object-cover shrink-0" />
+                            <span className="text-xs font-bold text-slate-900 dark:text-white truncate">{p.name}</span>
+                          </div>
+                          <span className="text-[10px] font-mono text-cyan-700 dark:text-cyan-300 shrink-0">
+                            {p.readTime}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Entregado a / Pendiente de leer */}
+                <div className="space-y-2">
+                  <p className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5" />
+                    <span>Entregado a ({deliveredTo.length})</span>
+                  </p>
+                  {deliveredTo.length === 0 ? (
+                    <p className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold px-1">
+                      ¡Todos los miembros de la comunidad ya lo leyeron! ✨
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {deliveredTo.map((p) => (
+                        <div key={p.key} className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/70">
+                          <img src={p.avatar} alt={p.name} className="w-6 h-6 rounded-full object-cover shrink-0" />
+                          <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 truncate">{p.name}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Salón de Juegos de la Comunidad (Ajedrez, Ludo, Conecta 4 y UNO + Espectadores + Burbuja de chat) */}
       <GameRoomModal

@@ -1521,7 +1521,8 @@ export function App() {
             !m.community_id.startsWith('story_') &&
             !m.community_id.startsWith('game_state_') &&
             !m.community_id.startsWith('radar_geo_') &&
-            !m.community_id.startsWith('comm_deleted_')
+            !m.community_id.startsWith('comm_deleted_') &&
+            !m.community_id.startsWith('comm_read_')
           ) {
             const incomingCommMsg: ChatMessage = {
               id: m.id,

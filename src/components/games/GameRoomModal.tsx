@@ -13,9 +13,11 @@ import { ConnectFourGame } from './ConnectFourGame';
 import { UnoCardGame } from './UnoCardGame';
 import { TicTacToeGame } from './TicTacToeGame';
 import { BattleshipGame } from './BattleshipGame';
+import { HangmanGame } from './HangmanGame';
+import { DominoGame } from './DominoGame';
 import { FloatingGameChatBubble } from './FloatingGameChatBubble';
 
-export type BurbujaGameType = 'chess' | 'ludo' | 'connect4' | 'uno' | 'tictactoe' | 'battleship';
+export type BurbujaGameType = 'chess' | 'ludo' | 'connect4' | 'uno' | 'tictactoe' | 'battleship' | 'hangman' | 'domino';
 
 interface GameRoomModalProps {
   isOpen: boolean;
@@ -83,6 +85,22 @@ const GAME_CATALOG: {
     players: '2 jugadores + espectadores',
     desc: 'Coloca tu flota en el mar 8×8 y hunde los barcos rivales por turnos.',
     gradient: 'from-sky-600 via-blue-700 to-indigo-800'
+  },
+  {
+    id: 'hangman',
+    name: 'Ahorcado',
+    emoji: '🔤',
+    players: '2+ jugadores (ideal comunidades)',
+    desc: 'Pon una palabra secreta con pista o juega al azar y adivinen letra a letra.',
+    gradient: 'from-amber-500 via-orange-600 to-rose-600'
+  },
+  {
+    id: 'domino',
+    name: 'Dominó Clásico (Doble 6)',
+    emoji: '🀄',
+    players: '2 a 4 jugadores + espectadores',
+    desc: '28 fichas clásicas con pozo, tranca, conteo de puntos y racha en vivo.',
+    gradient: 'from-emerald-600 via-teal-600 to-cyan-700'
   }
 ];
 
@@ -321,8 +339,12 @@ export const GameRoomModal: React.FC<GameRoomModalProps> = ({
           <UnoCardGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
         ) : activeGame === 'tictactoe' ? (
           <TicTacToeGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
-        ) : (
+        ) : activeGame === 'battleship' ? (
           <BattleshipGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
+        ) : activeGame === 'hangman' ? (
+          <HangmanGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
+        ) : (
+          <DominoGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
         )}
       </div>
 

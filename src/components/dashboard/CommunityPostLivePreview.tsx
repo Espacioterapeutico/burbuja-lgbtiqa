@@ -82,7 +82,7 @@ export const CommunityPostLivePreview: React.FC<CommunityPostLivePreviewProps> =
     };
   }, [activePost?.id]);
 
-  // Cargar y mantener en vivo el contador de mensajes del chat grupal de esta comunidad
+  // Cargar y mantener en vivo el contador de mensajes SIN LEER del chat grupal de esta comunidad
   useEffect(() => {
     const cid = activePost?.communityId;
     if (!cid) {
@@ -91,19 +91,32 @@ export const CommunityPostLivePreview: React.FC<CommunityPostLivePreviewProps> =
     }
     let cancelled = false;
 
-    const loadChatCount = () => {
-      supabase
+    const loadUnreadCount = () => {
+      let lastReadMs = 0;
+      try {
+        lastReadMs = Number(localStorage.getItem(`burbuja_comm_last_read_${cid}`) || '0');
+      } catch {}
+
+      let query = supabase
         .from('chat_messages')
         .select('id', { count: 'exact', head: true })
-        .eq('community_id', cid)
-        .then(({ count, error }) => {
-          if (!cancelled && !error && typeof count === 'number') {
-            setCommChatCount(count);
-          }
-        });
+        .eq('community_id', cid);
+
+      if (lastReadMs > 0) {
+        query = query.gt('created_at', new Date(lastReadMs).toISOString());
+      }
+
+      query.then(({ count, error }) => {
+        if (!cancelled && !error && typeof count === 'number') {
+          setCommChatCount(count);
+        }
+      });
     };
 
-    loadChatCount();
+    loadUnreadCount();
+
+    const handleFocus = () => loadUnreadCount();
+    window.addEventListener('focus', handleFocus);
 
     const ch = supabase
       .channel(`preview_comm_chat_${cid}`)
@@ -116,6 +129,7 @@ export const CommunityPostLivePreview: React.FC<CommunityPostLivePreviewProps> =
 
     return () => {
       cancelled = true;
+      window.removeEventListener('focus', handleFocus);
       supabase.removeChannel(ch);
     };
   }, [activePost?.communityId]);
@@ -127,15 +141,15 @@ export const CommunityPostLivePreview: React.FC<CommunityPostLivePreviewProps> =
     <button
       type="button"
       onClick={handleCommentsClick}
-      className="keep-white flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-pink-600 to-purple-600 hover:brightness-110 text-white font-black text-xs shadow-md transition-all active:scale-95 cursor-pointer"
-      title="Ir al chat de la comunidad"
+      className="relative keep-white w-9 h-9 rounded-2xl bg-gradient-to-tr from-pink-600 via-purple-600 to-cyan-500 hover:brightness-110 text-white flex items-center justify-center shadow-md transition-all active:scale-95 cursor-pointer"
+      title={commChatCount > 0 ? `${commChatCount} mensajes sin leer en el chat` : 'Abrir chat de la comunidad'}
     >
-      <MessageCircle className="w-3.5 h-3.5" />
-      <span>
-        {commChatCount > 0
-          ? `${commChatCount} ${commChatCount === 1 ? 'mensaje' : 'mensajes'}`
-          : 'Chat'}
-      </span>
+      <MessageCircle className="w-4.5 h-4.5" />
+      {commChatCount > 0 && (
+        <span className="keep-white absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-sky-400 text-slate-950 border-2 border-white dark:border-slate-900 text-[10px] font-black flex items-center justify-center shadow-md">
+          {commChatCount > 99 ? '99+' : commChatCount}
+        </span>
+      )}
     </button>
   );
 

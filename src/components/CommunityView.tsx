@@ -778,6 +778,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     if (!myCleanPin || myCleanPin === 'BL-INVITADO') return;
 
     const nowMs = Date.now();
+    try {
+      localStorage.setItem(`burbuja_comm_last_read_${selectedCommunity.id}`, String(nowMs));
+    } catch {}
     supabase
       .from('chat_messages')
       .upsert(

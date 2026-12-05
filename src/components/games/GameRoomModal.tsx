@@ -17,9 +17,11 @@ import { HangmanGame } from './HangmanGame';
 import { DominoGame } from './DominoGame';
 import { SplendorGame } from './SplendorGame';
 import { CatanGame } from './CatanGame';
+import { CheckersGame } from './CheckersGame';
+import { StopGame } from './StopGame';
 import { FloatingGameChatBubble } from './FloatingGameChatBubble';
 
-export type BurbujaGameType = 'chess' | 'ludo' | 'connect4' | 'uno' | 'tictactoe' | 'battleship' | 'hangman' | 'domino' | 'splendor' | 'catan';
+export type BurbujaGameType = 'chess' | 'ludo' | 'connect4' | 'uno' | 'tictactoe' | 'battleship' | 'hangman' | 'domino' | 'splendor' | 'catan' | 'checkers' | 'stop';
 
 interface GameRoomModalProps {
   isOpen: boolean;
@@ -119,6 +121,22 @@ const GAME_CATALOG: {
     players: '2 a 4 jugadores + espectadores',
     desc: 'Mapa hexagonal de 19 losetas, dados, recursos, caminos, poblados y ciudades.',
     gradient: 'from-amber-600 via-emerald-600 to-sky-700'
+  },
+  {
+    id: 'checkers',
+    name: 'Damas Clásicas',
+    emoji: '⚫',
+    players: '2 jugadores + espectadores',
+    desc: 'Tablero 8×8 con capturas múltiples en cadena, coronación 👑 y racha.',
+    gradient: 'from-rose-600 via-slate-800 to-slate-950'
+  },
+  {
+    id: 'stop',
+    name: 'Stop (Tutti Frutti)',
+    emoji: '📝',
+    players: '2+ jugadores (ideal comunidades)',
+    desc: 'Letra al azar, 60 segundos, 5 categorías y puntuación automática al gritar ¡STOP!.',
+    gradient: 'from-orange-500 via-pink-600 to-purple-600'
   }
 ];
 
@@ -365,8 +383,12 @@ export const GameRoomModal: React.FC<GameRoomModalProps> = ({
           <DominoGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
         ) : activeGame === 'splendor' ? (
           <SplendorGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
-        ) : (
+        ) : activeGame === 'catan' ? (
           <CatanGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
+        ) : activeGame === 'checkers' ? (
+          <CheckersGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
+        ) : (
+          <StopGame roomId={roomId} currentUser={currentUser} isCommunity={isCommunity} />
         )}
       </div>
 

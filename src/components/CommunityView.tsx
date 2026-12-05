@@ -49,6 +49,14 @@ import { supabase } from '../lib/supabase';
 import { GameRoomModal, type BurbujaGameType } from './games/GameRoomModal';
 import { GameInviteBubbleCard } from './games/GameInviteBubbleCard';
 import { parseGameInvite, encodeGameInvite, type GameInviteStatus } from '../utils/gameInvite';
+import {
+  QUICK_REACTION_EMOJIS,
+  fetchChannelReactions,
+  toggleMessageReaction,
+  groupReactions,
+  getReactionsChannelId,
+  type ReactionsByMessage
+} from '../utils/messageReactions';
 import { build7525Feed } from '../utils/feedAlgorithm';
 import { useBackHandler } from '../utils/navigationManager';
 import { MediaStudioModal, type MediaStudioPayload } from './MediaStudioModal';
@@ -206,6 +214,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const [commReadReceipts, setCommReadReceipts] = useState<
     Record<string, { pin: string; name: string; avatar: string; readAtMs: number }>
   >({});
+  const [commReactionsByMsg, setCommReactionsByMsg] = useState<ReactionsByMessage>({});
   const [isMediaMenuOpen, setIsMediaMenuOpen] = useState(false);
   const [isStudioOpen, setIsStudioOpen] = useState(false);
   const [studioInitialMode, setStudioInitialMode] = useState<PostType>('image');
@@ -786,6 +795,48 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         refreshReadReceipts();
       });
   }, [isChatOpen, selectedCommunity?.id, chatMessages.length, currentUser.pin, currentUser.id, currentUser.name, currentUser.avatar]);
+
+  // Cargar y suscribir reacciones estilo WhatsApp en el chat grupal
+  useEffect(() => {
+    if (!isChatOpen || !selectedCommunity?.id || selectedCommunity.id === 'none') return;
+    let cancelled = false;
+    const reactChannelId = getReactionsChannelId(selectedCommunity.id);
+    const loadReacts = () => {
+      fetchChannelReactions(selectedCommunity.id).then((map) => {
+        if (!cancelled) setCommReactionsByMsg(map);
+      });
+    };
+    loadReacts();
+
+    const rChannel = supabase
+      .channel(`comm_reacts_${selectedCommunity.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'chat_messages', filter: `community_id=eq.${reactChannelId}` },
+        () => loadReacts()
+      )
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      supabase.removeChannel(rChannel);
+    };
+  }, [isChatOpen, selectedCommunity?.id]);
+
+  const handleReactToCommMsg = async (msgId: string, emoji: string) => {
+    if (!selectedCommunity?.id) return;
+    const myCleanPin = (currentUser.pin || currentUser.id || '').toUpperCase().trim();
+    const next = await toggleMessageReaction({
+      chatChannelId: selectedCommunity.id,
+      msgId,
+      userPin: myCleanPin,
+      userName: currentUser.name,
+      userAvatar: currentUser.avatar,
+      emoji,
+      currentReactions: commReactionsByMsg
+    });
+    setCommReactionsByMsg(next);
+  };
 
   // Manejo de Audio (Grabación de Nota de Voz en Chat Grupal)
   const handleStartVoiceRecording = () => {
@@ -2217,6 +2268,38 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           {msg.text && (
                             <p>{msg.text}</p>
                           )}
+
+                          {/* 4. Reacciones estilo WhatsApp */}
+                          {(() => {
+                            const grouped = groupReactions(commReactionsByMsg[msg.id]);
+                            if (grouped.length === 0) return null;
+                            const myCleanPin = (currentUser.pin || currentUser.id || '').toUpperCase().trim();
+                            return (
+                              <div
+                                className="flex flex-wrap items-center gap-1 pt-1"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {grouped.map((g) => (
+                                  <button
+                                    key={g.emoji}
+                                    type="button"
+                                    onClick={() => handleReactToCommMsg(msg.id, g.emoji)}
+                                    title={g.users.join(', ')}
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-bold border transition-transform active:scale-95 cursor-pointer ${
+                                      g.hasMine(myCleanPin)
+                                        ? 'bg-amber-400/25 border-amber-300 text-white'
+                                        : isMe
+                                        ? 'bg-black/25 border-white/25 text-white'
+                                        : 'bg-slate-800 border-slate-700 text-slate-200'
+                                    }`}
+                                  >
+                                    <span>{g.emoji}</span>
+                                    {g.count > 1 && <span className="text-[10px]">{g.count}</span>}
+                                  </button>
+                                ))}
+                              </div>
+                            );
+                          })()}
                         </div>
                       </div>
                     </div>
@@ -3042,6 +3125,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               </div>
 
               <div className="p-4 space-y-4 max-h-[70vh] overflow-y-auto">
+                {/* Barra rápida de reacciones estilo WhatsApp */}
+                <div className="flex items-center justify-around px-2 py-2 rounded-2xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  {QUICK_REACTION_EMOJIS.map((em) => (
+                    <button
+                      key={em}
+                      type="button"
+                      onClick={() => {
+                        handleReactToCommMsg(inspectedChatMsg.id, em);
+                        setInspectedChatMsg(null);
+                      }}
+                      className="w-9 h-9 rounded-full hover:bg-slate-200 dark:hover:bg-slate-800 flex items-center justify-center text-xl transition-transform hover:scale-125 active:scale-95 cursor-pointer"
+                      title={`Reaccionar con ${em}`}
+                    >
+                      {em}
+                    </button>
+                  ))}
+                </div>
+
                 {/* Resumen del mensaje */}
                 <div className="p-3 rounded-2xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1">
                   <div className="flex items-center justify-between text-[10px] text-slate-500 font-bold">

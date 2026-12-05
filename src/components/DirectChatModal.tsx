@@ -44,6 +44,14 @@ import {
   type CommunityChatInviteStatus
 } from '../utils/communityInvite';
 import { encryptChatText, decryptChatText } from '../utils/chatCrypto';
+import {
+  QUICK_REACTION_EMOJIS,
+  fetchChannelReactions,
+  toggleMessageReaction,
+  groupReactions,
+  getReactionsChannelId,
+  type ReactionsByMessage
+} from '../utils/messageReactions';
 
 function parseReplyMessage(rawText: string): {
   replyTo: { senderName: string; text: string; targetId?: string; thumbUrl?: string } | null;
@@ -193,6 +201,8 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
   const [isGameRoomOpen, setIsGameRoomOpen] = useState(false);
   const [selectedGameType, setSelectedGameType] = useState<BurbujaGameType | null>(null);
   const [replyingTo, setReplyingTo] = useState<{ id: string; senderName: string; text: string } | null>(null);
+  const [reactionsByMsg, setReactionsByMsg] = useState<ReactionsByMessage>({});
+  const [reactionPickerMsgId, setReactionPickerMsgId] = useState<string | null>(null);
 
   // Manejo de gestos hacia atrás / Back button nativo
   useBackHandler('direct-chat-zoom', !!zoomPhoto, () => setZoomPhoto(null), 40);
@@ -538,6 +548,47 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
       supabase.removeChannel(channel);
     };
   }, [directChatId]);
+
+  // Cargar y suscribir reacciones estilo WhatsApp en tiempo real
+  useEffect(() => {
+    if (!directChatId || !isOpen) return;
+    let cancelled = false;
+    const reactChannelId = getReactionsChannelId(directChatId);
+    const loadReacts = () => {
+      fetchChannelReactions(directChatId).then((map) => {
+        if (!cancelled) setReactionsByMsg(map);
+      });
+    };
+    loadReacts();
+
+    const rChannel = supabase
+      .channel(`dm_reacts_${directChatId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'chat_messages', filter: `community_id=eq.${reactChannelId}` },
+        () => loadReacts()
+      )
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      supabase.removeChannel(rChannel);
+    };
+  }, [directChatId, isOpen]);
+
+  const handleReactToMsg = async (msgId: string, emoji: string) => {
+    setReactionPickerMsgId(null);
+    const next = await toggleMessageReaction({
+      chatChannelId: directChatId,
+      msgId,
+      userPin: myPin,
+      userName: currentUser.name,
+      userAvatar: currentUser.avatar,
+      emoji,
+      currentReactions: reactionsByMsg
+    });
+    setReactionsByMsg(next);
+  };
 
   // Posicionamiento inteligente de scroll:
   // 1) Al abrir el chat: salta INSTANTÁNEAMENTE al último mensaje (sin arrastrarse desde arriba).
@@ -1614,6 +1665,14 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
                 <div className="flex items-center gap-0.5 shrink-0 mb-1">
                   <button
                     type="button"
+                    onClick={() => setReactionPickerMsgId((prev) => (prev === msg.id ? null : msg.id))}
+                    title="Reaccionar"
+                    className="p-1 rounded-full text-slate-400 hover:text-amber-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer text-xs leading-none"
+                  >
+                    😊
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => {
                       setEditingMsg(null);
                       setReplyingTo({
@@ -1822,24 +1881,78 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
                     return <MessageStatusBubble status={effectiveStatus} />;
                   })()}
                 </div>
+
+                {/* Selector rápido de reacciones estilo WhatsApp */}
+                {reactionPickerMsgId === msg.id && (
+                  <div className="mt-1.5 flex items-center justify-center gap-1 px-2 py-1 rounded-full bg-slate-950/95 border border-white/20 shadow-xl animate-in zoom-in-95 duration-150">
+                    {QUICK_REACTION_EMOJIS.map((em) => (
+                      <button
+                        key={em}
+                        type="button"
+                        onClick={() => handleReactToMsg(msg.id, em)}
+                        className="w-7 h-7 rounded-full hover:bg-white/15 flex items-center justify-center text-base transition-transform hover:scale-125 active:scale-95 cursor-pointer"
+                      >
+                        {em}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Píldoras de reacciones del mensaje */}
+                {(() => {
+                  const grouped = groupReactions(reactionsByMsg[msg.id]);
+                  if (grouped.length === 0) return null;
+                  return (
+                    <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                      {grouped.map((g) => (
+                        <button
+                          key={g.emoji}
+                          type="button"
+                          onClick={() => handleReactToMsg(msg.id, g.emoji)}
+                          title={g.users.join(', ')}
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-bold border transition-transform active:scale-95 cursor-pointer ${
+                            g.hasMine(myPin)
+                              ? 'bg-amber-400/25 border-amber-300 text-white'
+                              : isMe
+                              ? 'bg-black/25 border-white/25 text-white'
+                              : 'bg-slate-800 border-slate-700 text-slate-200'
+                          }`}
+                        >
+                          <span>{g.emoji}</span>
+                          {g.count > 1 && <span className="text-[10px]">{g.count}</span>}
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
 
               {!isMe && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReplyingTo({
-                      id: msg.id,
-                      senderName: msg.senderName || contact.name,
-                      text: replyPreviewText
-                    });
-                    textareaRef.current?.focus();
-                  }}
-                  title="Responder este mensaje"
-                  className="p-1.5 rounded-full text-slate-400 hover:text-pink-500 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0 mb-1"
-                >
-                  <Reply className="w-3.5 h-3.5" />
-                </button>
+                <div className="flex items-center gap-0.5 shrink-0 mb-1">
+                  <button
+                    type="button"
+                    onClick={() => setReactionPickerMsgId((prev) => (prev === msg.id ? null : msg.id))}
+                    title="Reaccionar"
+                    className="p-1.5 rounded-full text-slate-400 hover:text-amber-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer text-xs leading-none"
+                  >
+                    😊
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReplyingTo({
+                        id: msg.id,
+                        senderName: msg.senderName || contact.name,
+                        text: replyPreviewText
+                      });
+                      textareaRef.current?.focus();
+                    }}
+                    title="Responder este mensaje"
+                    className="p-1.5 rounded-full text-slate-400 hover:text-pink-500 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  >
+                    <Reply className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               )}
             </div>
           );

@@ -2264,7 +2264,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           placeholder={`Escribe en ${selectedCommunity.name}...`}
                           value={inputMessage}
                           onChange={(e) => setInputMessage(e.target.value)}
-                          className="flex-1 bg-slate-950 border border-slate-700 focus:border-pink-500 rounded-2xl py-2 px-3 text-xs text-white placeholder:text-slate-500 focus:outline-none"
+                          className="flex-1 bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:border-pink-500 rounded-2xl py-2 px-3 text-xs text-slate-900 dark:text-white placeholder:text-slate-500 focus:outline-none"
                         />
 
                         {/* Botón Enviar */}

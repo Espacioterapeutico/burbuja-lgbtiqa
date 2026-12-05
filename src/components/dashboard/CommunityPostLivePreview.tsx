@@ -5,8 +5,7 @@ import {
   Volume2, 
   VolumeX, 
   Play, 
-  Pause, 
-  ArrowRight
+  Pause 
 } from 'lucide-react';
 import type { CommunityPost } from '../../types';
 import { supabase } from '../../lib/supabase';
@@ -28,6 +27,7 @@ export const CommunityPostLivePreview: React.FC<CommunityPostLivePreviewProps> =
   const [videoTime, setVideoTime] = useState(0);
   const [dbLikeCount, setDbLikeCount] = useState(0);
   const [dbCommentCount, setDbCommentCount] = useState(0);
+  const [commChatCount, setCommChatCount] = useState(0);
   const [previewIdx, setPreviewIdx] = useState(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -82,8 +82,62 @@ export const CommunityPostLivePreview: React.FC<CommunityPostLivePreviewProps> =
     };
   }, [activePost?.id]);
 
+  // Cargar y mantener en vivo el contador de mensajes del chat grupal de esta comunidad
+  useEffect(() => {
+    const cid = activePost?.communityId;
+    if (!cid) {
+      setCommChatCount(0);
+      return;
+    }
+    let cancelled = false;
+
+    const loadChatCount = () => {
+      supabase
+        .from('chat_messages')
+        .select('id', { count: 'exact', head: true })
+        .eq('community_id', cid)
+        .then(({ count, error }) => {
+          if (!cancelled && !error && typeof count === 'number') {
+            setCommChatCount(count);
+          }
+        });
+    };
+
+    loadChatCount();
+
+    const ch = supabase
+      .channel(`preview_comm_chat_${cid}`)
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'chat_messages', filter: `community_id=eq.${cid}` },
+        () => setCommChatCount((c) => c + 1)
+      )
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      supabase.removeChannel(ch);
+    };
+  }, [activePost?.communityId]);
+
   const totalLikes = (activePost?.likes || 0) + dbLikeCount;
   const totalComments = (activePost?.commentsCount || 0) + dbCommentCount;
+
+  const renderChatCountButton = () => (
+    <button
+      type="button"
+      onClick={handleCommentsClick}
+      className="keep-white flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-pink-600 to-purple-600 hover:brightness-110 text-white font-black text-xs shadow-md transition-all active:scale-95 cursor-pointer"
+      title="Ir al chat de la comunidad"
+    >
+      <MessageCircle className="w-3.5 h-3.5" />
+      <span>
+        {commChatCount > 0
+          ? `${commChatCount} ${commChatCount === 1 ? 'mensaje' : 'mensajes'}`
+          : 'Chat'}
+      </span>
+    </button>
+  );
 
   // Enforce 15-second preview loop
   useEffect(() => {
@@ -184,14 +238,7 @@ export const CommunityPostLivePreview: React.FC<CommunityPostLivePreviewProps> =
               </span>
             </div>
 
-            <button
-              type="button"
-              onClick={handleCommentsClick}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-pink-950/50 hover:bg-pink-900/60 text-pink-300 font-bold text-xs border border-pink-800/50 transition-all active:scale-95"
-            >
-              <span>Ver conversación</span>
-              <ArrowRight className="w-3 h-3 ml-0.5" />
-            </button>
+            {renderChatCountButton()}
           </div>
         </div>
       )}
@@ -247,14 +294,7 @@ export const CommunityPostLivePreview: React.FC<CommunityPostLivePreviewProps> =
                 </span>
               </div>
 
-              <button
-                type="button"
-                onClick={handleCommentsClick}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-pink-950/50 hover:bg-pink-900/60 text-pink-300 font-bold text-xs border border-pink-800/50 transition-all active:scale-95"
-              >
-                <span>Ver conversación</span>
-                <ArrowRight className="w-3 h-3 ml-0.5" />
-              </button>
+              {renderChatCountButton()}
             </div>
           </div>
         </div>
@@ -347,14 +387,7 @@ export const CommunityPostLivePreview: React.FC<CommunityPostLivePreviewProps> =
                 </span>
               </div>
 
-              <button
-                type="button"
-                onClick={handleCommentsClick}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-pink-950/50 hover:bg-pink-900/60 text-pink-300 font-bold text-xs border border-pink-800/50 transition-all active:scale-95"
-              >
-                <span>Ver conversación</span>
-                <ArrowRight className="w-3 h-3 ml-0.5" />
-              </button>
+              {renderChatCountButton()}
             </div>
           </div>
         </div>

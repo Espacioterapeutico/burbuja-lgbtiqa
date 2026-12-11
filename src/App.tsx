@@ -300,6 +300,7 @@ export function App() {
   const [sentRadarPins, setSentRadarPins] = useState<string[]>([]);
   const [managedUsers, setManagedUsers] = useState<ManagedUser[]>(() => useMockData ? managedUsersMock : []);
   const [globalBroadcasts, setGlobalBroadcasts] = useState<GlobalBroadcast[]>(() => useMockData ? globalBroadcastsMock : []);
+  const [activeBroadcastBanner, setActiveBroadcastBanner] = useState<GlobalBroadcast | null>(null);
   const [isApkModalOpen, setIsApkModalOpen] = useState(false);
   const [isAdminMenuOpen, setIsAdminMenuOpen] = useState(false);
   const [isBroadcastModalOpen, setIsBroadcastModalOpen] = useState(false);
@@ -1390,6 +1391,29 @@ export function App() {
             return;
           }
 
+          if (m && m.community_id === 'global_broadcast') {
+            try {
+              const incomingBc = JSON.parse(m.text) as GlobalBroadcast;
+              if (incomingBc && incomingBc.id) {
+                setGlobalBroadcasts(prev => (prev.some(b => b.id === incomingBc.id) ? prev : [incomingBc, ...prev]));
+                const senderPin = String(m.sender_pronouns || '').toUpperCase().trim();
+                if (!senderPin || senderPin !== cleanMyPin) {
+                  setActiveBroadcastBanner(incomingBc);
+                  if (incomingBc.urgency === 'alerta_seguridad') {
+                    triggerZumpVibration(1);
+                  }
+                  triggerMsnToast({
+                    id: `toast-bc-live-${incomingBc.id}`,
+                    title: incomingBc.urgency === 'alerta_seguridad' ? `🚨 ${incomingBc.title}` : `📢 ${incomingBc.title}`,
+                    message: incomingBc.message,
+                    avatar: '/logo.svg'
+                  });
+                }
+              }
+            } catch {}
+            return;
+          }
+
           if (m && m.community_id && m.community_id.startsWith('post_')) {
             try {
               const incomingPost = JSON.parse(m.text) as CommunityPost;
@@ -1523,7 +1547,8 @@ export function App() {
             !m.community_id.startsWith('radar_geo_') &&
             !m.community_id.startsWith('comm_deleted_') &&
             !m.community_id.startsWith('comm_read_') &&
-            !m.community_id.startsWith('msg_react_')
+            !m.community_id.startsWith('msg_react_') &&
+            m.community_id !== 'global_broadcast'
           ) {
             const incomingCommMsg: ChatMessage = {
               id: m.id,
@@ -3693,11 +3718,98 @@ export function App() {
     );
   };
 
-  const handleSendBroadcast = (broadcast: GlobalBroadcast) => {
+  // Cargar avisos globales del Superadmin desde Supabase (para mostrar pendientes al abrir la app)
+  useEffect(() => {
+    if (!isLoggedIn || !currentUser?.pin) return;
+    const cleanMyPin = currentUser.pin.toUpperCase().trim();
+    const seenKey = `burbuja_seen_broadcasts_${cleanMyPin}`;
+
+    supabase
+      .from('chat_messages')
+      .select('*')
+      .eq('community_id', 'global_broadcast')
+      .order('created_at', { ascending: false })
+      .limit(20)
+      .then(({ data, error }) => {
+        if (error || !data || data.length === 0) return;
+
+        let seenIds: string[] = [];
+        try {
+          seenIds = JSON.parse(localStorage.getItem(seenKey) || '[]');
+        } catch {}
+
+        const loaded: GlobalBroadcast[] = [];
+        let firstUnseen: GlobalBroadcast | null = null;
+        const cutoffMs = Date.now() - 72 * 60 * 60 * 1000;
+
+        for (const row of data) {
+          try {
+            const bc = JSON.parse(row.text) as GlobalBroadcast;
+            if (!bc || !bc.id) continue;
+            loaded.push(bc);
+
+            const createdMs = row.created_at ? new Date(row.created_at).getTime() : Date.now();
+            const senderPin = String(row.sender_pronouns || '').toUpperCase().trim();
+            if (!firstUnseen && createdMs > cutoffMs && !seenIds.includes(bc.id) && senderPin !== cleanMyPin) {
+              firstUnseen = bc;
+            }
+          } catch {}
+        }
+
+        if (loaded.length > 0) {
+          setGlobalBroadcasts(prev => {
+            const merged = [...loaded];
+            prev.forEach(p => {
+              if (!merged.some(m => m.id === p.id)) merged.push(p);
+            });
+            return merged;
+          });
+        }
+
+        if (firstUnseen) {
+          setActiveBroadcastBanner(firstUnseen);
+          triggerMsnToast({
+            id: `toast-bc-open-${firstUnseen.id}`,
+            title: firstUnseen.urgency === 'alerta_seguridad' ? `🚨 ${firstUnseen.title}` : `📢 ${firstUnseen.title}`,
+            message: firstUnseen.message,
+            avatar: '/logo.svg'
+          });
+        }
+      });
+  }, [isLoggedIn, currentUser?.pin]);
+
+  const handleDismissBroadcastBanner = (broadcastId: string) => {
+    setActiveBroadcastBanner(null);
+    if (!currentUser?.pin) return;
+    const seenKey = `burbuja_seen_broadcasts_${currentUser.pin.toUpperCase().trim()}`;
+    try {
+      const existing: string[] = JSON.parse(localStorage.getItem(seenKey) || '[]');
+      if (!existing.includes(broadcastId)) {
+        localStorage.setItem(seenKey, JSON.stringify([broadcastId, ...existing].slice(0, 50)));
+      }
+    } catch {}
+  };
+
+  const handleSendBroadcast = async (broadcast: GlobalBroadcast) => {
     setGlobalBroadcasts(prev => [broadcast, ...prev]);
+
+    // Persistir en Supabase para entrega en tiempo real y al abrir la app a TODOS los usuarios
+    try {
+      await supabase.from('chat_messages').insert([{
+        id: broadcast.id,
+        community_id: 'global_broadcast',
+        sender_name: broadcast.authorName || 'Burbuja LGBTIQ (Oficial)',
+        sender_avatar: '/logo.svg',
+        sender_pronouns: (currentUser.pin || SUPERADMIN_PIN).toUpperCase().trim(),
+        text: JSON.stringify(broadcast)
+      }]);
+    } catch (err) {
+      console.warn('Error guardando aviso global en Supabase:', err);
+    }
+
     triggerMsnToast({
       id: `toast-bc-${Date.now()}`,
-      title: broadcast.urgency === 'alerta_seguridad' ? '🚨 Alerta de Seguridad' : '📢 Comunicado Oficial',
+      title: broadcast.urgency === 'alerta_seguridad' ? '🚨 Alerta de Seguridad enviada' : '📢 Comunicado Oficial enviado',
       message: broadcast.title,
       avatar: currentUser.avatar
     });
@@ -4453,6 +4565,70 @@ export function App() {
         onClose={() => setIsBroadcastModalOpen(false)}
         onSendBroadcast={handleSendBroadcast}
       />
+
+      {/* Aviso Global / Alerta Oficial recibida por los usuarios */}
+      {activeBroadcastBanner && (
+        <div className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+          <div
+            className={`w-full max-w-sm rounded-3xl p-5 shadow-2xl border-2 space-y-4 animate-in zoom-in-95 ${
+              activeBroadcastBanner.urgency === 'alerta_seguridad'
+                ? 'bg-slate-950 border-rose-500/80'
+                : 'bg-slate-950 border-pink-500/70'
+            }`}
+            style={{ backgroundColor: '#020617', color: '#ffffff' }}
+          >
+            <div className="flex items-center gap-3">
+              <div
+                className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 text-xl shadow-lg ${
+                  activeBroadcastBanner.urgency === 'alerta_seguridad'
+                    ? 'bg-rose-600'
+                    : 'bg-gradient-to-tr from-pink-600 to-purple-600'
+                }`}
+              >
+                {activeBroadcastBanner.urgency === 'alerta_seguridad' ? '🚨' : '📢'}
+              </div>
+              <div className="min-w-0 flex-1 text-left">
+                <span
+                  className={`inline-block text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full mb-0.5 ${
+                    activeBroadcastBanner.urgency === 'alerta_seguridad'
+                      ? 'bg-rose-500/20 text-rose-300'
+                      : 'bg-pink-500/20 text-pink-300'
+                  }`}
+                >
+                  {activeBroadcastBanner.urgency === 'alerta_seguridad' ? 'Alerta de Seguridad' : 'Comunicado Oficial'}
+                </span>
+                <h3 className="text-base font-black leading-tight" style={{ color: '#ffffff' }}>
+                  {activeBroadcastBanner.title}
+                </h3>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800 text-left">
+              <p className="text-sm leading-relaxed whitespace-pre-wrap" style={{ color: '#e2e8f0' }}>
+                {activeBroadcastBanner.message}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between text-[11px]" style={{ color: '#94a3b8' }}>
+              <span>{activeBroadcastBanner.authorName || 'Burbuja LGBTIQ (Oficial)'}</span>
+              <span>{activeBroadcastBanner.sentAt}</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleDismissBroadcastBanner(activeBroadcastBanner.id)}
+              className={`w-full py-3 rounded-2xl font-black text-sm shadow-lg active:scale-95 transition-transform cursor-pointer ${
+                activeBroadcastBanner.urgency === 'alerta_seguridad'
+                  ? 'bg-rose-600 hover:bg-rose-500'
+                  : 'bg-gradient-to-r from-pink-600 to-purple-600'
+              }`}
+              style={{ color: '#ffffff' }}
+            >
+              Entendido
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Centro de Actualizaciones y Notificaciones (Campanita en Burbuja) */}
       <NotificationsDrawer

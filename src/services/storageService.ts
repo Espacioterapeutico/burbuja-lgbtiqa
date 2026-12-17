@@ -1,7 +1,7 @@
 import { supabase } from '../lib/supabase';
 
 const SUPABASE_BUCKET = 'burbuja-media';
-const MAX_VIDEO_SIZE_MB = 25; // Límite para videos cortos móviles
+const MAX_VIDEO_SIZE_MB = 50; // Alineado con el límite de Supabase Storage (50 MB) y la compresión automática (> 45 MB)
 
 export interface UploadResult {
   url: string;
@@ -104,7 +104,7 @@ export const storageService = {
 
     if (isVideo && file.size > MAX_VIDEO_SIZE_MB * 1024 * 1024) {
       throw new Error(
-        `El video es muy pesado (${(file.size / (1024 * 1024)).toFixed(1)} MB). El máximo permitido es ${MAX_VIDEO_SIZE_MB} MB (videos cortos de hasta 15 seg).`
+        `El video es muy pesado (${(file.size / (1024 * 1024)).toFixed(1)} MB). El máximo permitido es ${MAX_VIDEO_SIZE_MB} MB.`
       );
     }
 

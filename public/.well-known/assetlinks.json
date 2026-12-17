@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ve.burbuja.lgbtiqa",
+      "sha256_cert_fingerprints": [
+        "5A:5A:94:96:40:63:87:A5:BE:5C:42:D1:C8:84:2D:26:BB:D3:BA:16:0C:F4:74:D7:5E:D5:98:EA:87:CB:BC:9C"
+      ]
+    }
+  }
+]

@@ -68,7 +68,15 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!downloads/|api/|firebase-messaging-sw\\.js|manifest\\.json|.*\\.(?:png|svg|ico|webp|jpg|jpeg|js|css|json)$).*)",
+      "source": "/privacidad",
+      "destination": "/privacidad.html"
+    },
+    {
+      "source": "/eliminar-cuenta",
+      "destination": "/eliminar-cuenta.html"
+    },
+    {
+      "source": "/((?!downloads/|api/|icons/|\\.well-known/|privacidad\\.html|eliminar-cuenta\\.html|firebase-messaging-sw\\.js|manifest\\.json|.*\\.(?:png|svg|ico|webp|jpg|jpeg|js|css|json|html)$).*)",
       "destination": "/index.html"
     }
   ]

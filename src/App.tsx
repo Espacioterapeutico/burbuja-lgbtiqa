@@ -41,6 +41,7 @@ import { Bell } from 'lucide-react';
 import { BubbleStatusNotificationContainer, type StatusNotificationItem } from './components/BubbleStatusNotification';
 import { decodeStatusFromDb, encodeStatusForDb } from './components/StatusBadge';
 import { PushPermissionBanner } from './components/PushPermissionBanner';
+import { WelcomeRulesModal } from './components/WelcomeRulesModal';
 import { navigationManager } from './utils/navigationManager';
 import { Smartphone } from 'lucide-react';
 import confetti from 'canvas-confetti';
@@ -95,6 +96,36 @@ export function App() {
   const savedUser = authService.getSavedUser();
   const [currentUser, setCurrentUser] = useState<UserProfile>(() => savedUser || guestUser);
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => !!savedUser);
+  const [showWelcomeRules, setShowWelcomeRules] = useState<boolean>(false);
+  const [isWelcomeRulesFirstLogin, setIsWelcomeRulesFirstLogin] = useState<boolean>(true);
+
+  // Mostrar banner de Reglas y Condiciones automáticamente en el primer inicio de sesión de cada cuenta
+  useEffect(() => {
+    if (!isLoggedIn) {
+      setShowWelcomeRules(false);
+      return;
+    }
+    const pin = (currentUser?.pin || '').toUpperCase().trim();
+    if (!pin || pin === 'BL-INVITADO') return;
+    try {
+      const storageKey = `burbuja_welcome_rules_v1_${pin}`;
+      const alreadyAccepted = localStorage.getItem(storageKey) === 'true';
+      if (!alreadyAccepted) {
+        setIsWelcomeRulesFirstLogin(true);
+        setShowWelcomeRules(true);
+      }
+    } catch {}
+  }, [isLoggedIn, currentUser?.pin]);
+
+  const handleAcceptWelcomeRules = () => {
+    const pin = (currentUser?.pin || '').toUpperCase().trim();
+    if (pin && pin !== 'BL-INVITADO') {
+      try {
+        localStorage.setItem(`burbuja_welcome_rules_v1_${pin}`, 'true');
+      } catch {}
+    }
+    setShowWelcomeRules(false);
+  };
 
   // Modo de datos: En servidor local (localhost) arranca con la base de datos ficticia de pruebas.
   // En producción (Vercel) arranca 100% limpia sin usuarios falsos, cargando solo Supabase.
@@ -4485,6 +4516,10 @@ export function App() {
                 onUpdatePersonalMessage={handleUpdatePersonalMessage}
                 onToggleRadarVisible={handleToggleRadarVisible}
                 onToggleWhatsAppBridge={handleToggleWhatsAppBridge}
+                onOpenWelcomeRules={() => {
+                  setIsWelcomeRulesFirstLogin(false);
+                  setShowWelcomeRules(true);
+                }}
                 onLogout={handleLogout}
                 onDeleteAccount={handleDeleteAccountPermanently}
               />
@@ -4899,6 +4934,15 @@ export function App() {
             setActiveTab('contactos');
           }
         }}
+      />
+
+      {/* Banner / Modal de Reglas y Condiciones en el primer inicio de sesión */}
+      <WelcomeRulesModal
+        isOpen={showWelcomeRules && isLoggedIn}
+        userName={currentUser.name}
+        isFirstLogin={isWelcomeRulesFirstLogin}
+        onAccept={handleAcceptWelcomeRules}
+        onClose={() => setShowWelcomeRules(false)}
       />
 
       {/* Aviso flotante nativo: Presiona atrás otra vez para salir */}

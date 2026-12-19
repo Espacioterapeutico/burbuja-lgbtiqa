@@ -36,6 +36,7 @@ interface ProfileTabProps {
   onOpenEditProfile: () => void;
   onOpenSharePIN: () => void;
   onOpenSuperadmin?: () => void;
+  onOpenWelcomeRules?: () => void;
   onUpdateStatus: (status: UserStatus, customLabel?: string, customColor?: string) => void;
   onUpdatePersonalMessage: (msg: string) => void;
   onToggleRadarVisible?: (active: boolean) => void;
@@ -71,6 +72,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   onOpenEditProfile,
   onOpenSharePIN,
   onOpenSuperadmin,
+  onOpenWelcomeRules,
   onUpdateStatus,
   onUpdatePersonalMessage,
   onToggleRadarVisible,
@@ -728,6 +730,30 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 {currentUser.invitationsRemaining} pases
               </span>
             </button>
+
+            {/* Reglas y Condiciones de Burbuja */}
+            {onOpenWelcomeRules && (
+              <button
+                type="button"
+                onClick={onOpenWelcomeRules}
+                className="w-full py-2.5 px-3.5 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold flex items-center justify-between transition-all active:scale-95 cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/40 flex items-center justify-center text-cyan-600 dark:text-cyan-400">
+                    <ShieldCheck className="w-4 h-4" />
+                  </div>
+                  <div className="text-left">
+                    <span className="font-extrabold block text-xs">
+                      Reglas y Condiciones
+                    </span>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
+                      Pacto de convivencia, radar y red de confianza
+                    </span>
+                  </div>
+                </div>
+                <span className="text-[10px] font-black text-cyan-600 dark:text-cyan-400">Ver</span>
+              </button>
+            )}
 
             {/* Acceso a Superadmin */}
             {isSuperadmin && onOpenSuperadmin && (

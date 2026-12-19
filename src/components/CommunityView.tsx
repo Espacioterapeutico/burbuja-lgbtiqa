@@ -3201,14 +3201,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       {likersModalPostId && (
         <div
           onClick={() => setLikersModalPostId(null)}
-          className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-t-3xl sm:rounded-3xl p-5 border border-slate-700 shadow-2xl space-y-3.5 max-h-[65dvh] flex flex-col animate-in slide-in-from-bottom-4 duration-200"
-            style={{ backgroundColor: '#0f172a', color: '#ffffff' }}
+            className="w-full max-w-sm rounded-3xl p-5 border shadow-2xl space-y-3.5 max-h-[65dvh] flex flex-col animate-in zoom-in-95 duration-200"
+            style={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#ffffff' }}
           >
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div
+              className="flex items-center justify-between pb-3"
+              style={{ borderBottom: '1px solid #1e293b' }}
+            >
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-full bg-pink-500/20 border border-pink-500/40 flex items-center justify-center">
                   <Heart className="w-4 h-4 fill-pink-500 text-pink-500" />
@@ -3225,14 +3228,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               <button
                 type="button"
                 onClick={() => setLikersModalPostId(null)}
-                className="p-1.5 rounded-full bg-slate-800 cursor-pointer"
-                style={{ color: '#ffffff' }}
+                className="p-1.5 rounded-full cursor-pointer"
+                style={{ backgroundColor: '#1e293b', color: '#ffffff' }}
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+            <div className="flex-1 overflow-y-auto space-y-2 pr-1 max-h-[48dvh]">
               {(postLikers[likersModalPostId] || []).length === 0 ? (
                 <div className="py-8 text-center space-y-1">
                   <p className="text-xs font-bold" style={{ color: '#cbd5e1' }}>
@@ -3251,7 +3254,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       setLikersModalPostId(null);
                       handleOpenUserProfile(liker.name, liker.avatar, 'Comunidad');
                     }}
-                    className="w-full p-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 border border-slate-800 flex items-center gap-3 text-left transition-colors cursor-pointer"
+                    className="w-full p-2.5 rounded-2xl border flex items-center gap-3 text-left transition-opacity active:opacity-80 cursor-pointer"
+                    style={{
+                      backgroundColor: '#1e293b',
+                      borderColor: '#334155',
+                      color: '#ffffff',
+                    }}
                   >
                     <img
                       src={liker.avatar || '/logo.svg'}
@@ -3266,7 +3274,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         {liker.name}
                       </p>
                       {liker.pin && (
-                        <p className="text-[10px] font-mono text-pink-300 truncate">
+                        <p className="text-[10px] font-mono truncate" style={{ color: '#f9a8d4' }}>
                           {liker.pin}
                         </p>
                       )}

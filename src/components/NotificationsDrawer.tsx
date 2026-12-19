@@ -22,6 +22,10 @@ export interface ActivityNotification {
   avatar?: string;
   timestamp: string;
   read: boolean;
+  communityId?: string;
+  contactPin?: string;
+  senderName?: string;
+  broadcastId?: string;
 }
 
 interface NotificationsDrawerProps {

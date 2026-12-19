@@ -86,6 +86,8 @@ interface CommunityViewProps {
   onOpenReport?: (contact: Contact) => void;
   onPublishPost?: (payload: MediaStudioPayload) => Promise<void> | void;
   onDeletePost?: (postId: string, communityId: string) => void;
+  onBanOrFlagPost?: (post: CommunityPost, community: Community, reason: string) => void;
+  onRestoreFlaggedPost?: (postId: string, communityId: string) => void;
   onSharePostToStory?: (post: CommunityPost, community: Community) => void;
   contacts?: Contact[];
   onInviteContactToCommunity?: (contact: Contact, community: Community) => void;
@@ -202,6 +204,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   onOpenReport,
   onPublishPost,
   onDeletePost,
+  onBanOrFlagPost,
+  onRestoreFlaggedPost,
   onSharePostToStory,
   contacts = [],
   onInviteContactToCommunity
@@ -219,6 +223,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const [isStudioOpen, setIsStudioOpen] = useState(false);
   const [studioInitialMode, setStudioInitialMode] = useState<PostType>('image');
   const [revealedSensitiveIds, setRevealedSensitiveIds] = useState<Record<string, boolean>>({});
+  const [flaggingPostTarget, setFlaggingPostTarget] = useState<CommunityPost | null>(null);
+  const isAdult18Community =
+    !!selectedCommunity.isAdult18 ||
+    selectedCommunity.category?.includes('+18') ||
+    selectedCommunity.tags?.some((t) => t.toLowerCase() === '18+');
+  const [acceptedAdultGate, setAcceptedAdultGate] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(`burbuja_adult18_ok_${selectedCommunity.id}`) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [votedPolls, setVotedPolls] = useState<Record<string, string>>({});
   const [carouselIndices, setCarouselIndices] = useState<Record<string, number>>({});
   const carouselTouchXRef = useRef<number | null>(null);
@@ -1561,8 +1577,62 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     </div>
                   )}
 
+                  {/* Overlay de Publicación Oculta Automáticamente bajo Evaluación (Baneo / Reporte) */}
+                  {post.isHiddenUnderReview && (
+                    <div className="absolute inset-0 z-25 bg-slate-950/96 backdrop-blur-xl flex flex-col items-center justify-center p-6 text-center space-y-3">
+                      <div className="w-14 h-14 rounded-full bg-rose-500/20 border border-rose-400/50 flex items-center justify-center">
+                        <Flag className="w-7 h-7 text-rose-400" />
+                      </div>
+                      <h4 className="text-base font-black keep-white" style={{ color: '#ffffff' }}>
+                        Publicación oculta bajo evaluación
+                      </h4>
+                      <p className="text-xs max-w-xs leading-relaxed" style={{ color: '#cbd5e1' }}>
+                        Esta publicación fue reportada y se ocultó automáticamente mientras moderación evalúa si cumple las normas de Burbuja (sin pornografía ni contenido explícito).
+                      </p>
+                      {post.hiddenReason && (
+                        <span className="px-3 py-1 rounded-full bg-rose-950/80 border border-rose-500/40 text-[11px] font-bold text-rose-300">
+                          Motivo: {post.hiddenReason}
+                        </span>
+                      )}
+                      {(authService.isSuperadmin(currentUser) || myRole === 'admin' || myRole === 'moderador') && (
+                        <div className="flex items-center gap-2 pt-2 pointer-events-auto">
+                          {onRestoreFlaggedPost && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onRestoreFlaggedPost(post.id, selectedCommunity.id);
+                                setToastNotification('Publicación restaurada ✅');
+                                setTimeout(() => setToastNotification(null), 2500);
+                              }}
+                              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold keep-white cursor-pointer"
+                              style={{ color: '#ffffff' }}
+                            >
+                              Restaurar
+                            </button>
+                          )}
+                          {onDeletePost && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onDeletePost(post.id, selectedCommunity.id);
+                                setToastNotification('Publicación eliminada definitivamente 🗑️');
+                                setTimeout(() => setToastNotification(null), 2500);
+                              }}
+                              className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold keep-white cursor-pointer"
+                              style={{ color: '#ffffff' }}
+                            >
+                              Eliminar
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {/* Overlay de Contenido Sensible */}
-                  {post.isSensitive && !revealedSensitiveIds[post.id] && (post.type === 'image' || post.type === 'video') && (
+                  {!post.isHiddenUnderReview && post.isSensitive && !revealedSensitiveIds[post.id] && (post.type === 'image' || post.type === 'video') && (
                     <div
                       onClick={() => setRevealedSensitiveIds(prev => ({ ...prev, [post.id]: true }))}
                       className="absolute inset-0 z-15 bg-black/55 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center cursor-pointer"
@@ -1654,8 +1724,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     </span>
                   </button>
 
-                  {/* 3.5 Botón de Compartir en mi Historia (24h) — desaparece para otros usuarios si el autor lo desactivó */}
+                  {/* 3.5 Botón de Compartir en mi Historia (24h) — oculto en comunidades +18 o si el autor lo desactivó */}
                   {onSharePostToStory &&
+                    !isAdult18Community &&
+                    !post.isHiddenUnderReview &&
                     (isPostShareable(post) ||
                       (post.creatorPin || '').toUpperCase().trim() === (currentUser.pin || '').toUpperCase().trim()) && (
                     <button
@@ -2609,6 +2681,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 </button>
               )}
 
+              {/* Banear / Reportar publicación (en TODOS los grupos -> oculta automáticamente mientras se evalúa) */}
+              {onBanOrFlagPost && !selectedPostMetrics.isHiddenUnderReview && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = selectedPostMetrics;
+                    setSelectedPostMetrics(null);
+                    setFlaggingPostTarget(target);
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 border border-amber-300 dark:border-amber-500/40 text-amber-700 dark:text-amber-300 font-bold text-xs transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Flag className="w-3.5 h-3.5" />
+                  <span>Reportar / Ocultar publicación</span>
+                </button>
+              )}
+
               {/* Eliminar publicación (solo autor o Superadmin, dentro de los 3 punticos) */}
               {onDeletePost &&
                 ((selectedPostMetrics.creatorPin || '').toUpperCase().trim() === (currentUser.pin || '').toUpperCase().trim() ||
@@ -3034,6 +3122,119 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   );
                 })
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Motivo para Banear / Ocultar publicación automáticamente */}
+      {flaggingPostTarget && (
+        <div className="fixed inset-0 z-[75] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-150">
+          <div
+            className="w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-rose-500/40 space-y-3.5 animate-in zoom-in-95 text-left"
+            style={{ backgroundColor: '#0f172a', color: '#ffffff' }}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black flex items-center gap-2" style={{ color: '#ffffff' }}>
+                <Flag className="w-4 h-4 text-rose-400" />
+                <span>Ocultar y Reportar Publicación</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setFlaggingPostTarget(null)}
+                className="p-1.5 rounded-full bg-slate-800 cursor-pointer"
+                style={{ color: '#ffffff' }}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs leading-relaxed" style={{ color: '#cbd5e1' }}>
+              Esta foto o publicación se <strong>ocultará automáticamente</strong> para todo el grupo mientras el equipo evalúa si es apropiada. Selecciona el motivo:
+            </p>
+
+            <div className="space-y-2">
+              {[
+                'Pornografía o contenido sexualmente explícito',
+                'Desnudez no permitida',
+                'Contenido de terceros sin consentimiento',
+                'Acoso, odio o falta de respeto'
+              ].map((reason) => (
+                <button
+                  key={reason}
+                  type="button"
+                  onClick={() => {
+                    const target = flaggingPostTarget;
+                    setFlaggingPostTarget(null);
+                    onBanOrFlagPost?.(target, selectedCommunity, reason);
+                    setToastNotification('🛡️ Publicación ocultada automáticamente y enviada a evaluación');
+                    setTimeout(() => setToastNotification(null), 3200);
+                  }}
+                  className="w-full py-2.5 px-3.5 rounded-2xl bg-slate-900 hover:bg-rose-950/60 border border-slate-700 hover:border-rose-500/60 text-xs font-bold text-left transition-all cursor-pointer"
+                  style={{ color: '#ffffff' }}
+                >
+                  {reason}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Aviso de Reglas +18 Obligatorio al entrar a una Comunidad +18 / Sensible */}
+      {isAdult18Community && !acceptedAdultGate && (
+        <div className="fixed inset-0 z-[75] flex items-center justify-center p-4 bg-black/92 backdrop-blur-xl animate-in fade-in duration-200">
+          <div
+            className="w-full max-w-sm rounded-3xl p-5 border-2 border-rose-500/60 shadow-2xl space-y-4 text-left"
+            style={{ backgroundColor: '#020617', color: '#ffffff' }}
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-rose-600 flex items-center justify-center font-black text-base shrink-0">
+                +18
+              </div>
+              <div>
+                <h3 className="text-base font-black leading-tight" style={{ color: '#ffffff' }}>
+                  Comunidad +18 / Contenido Sensible
+                </h3>
+                <p className="text-[11px]" style={{ color: '#fda4af' }}>
+                  {selectedCommunity.name} • Grupo Cerrado
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800 space-y-2 text-xs leading-relaxed" style={{ color: '#e2e8f0' }}>
+              <p>Este espacio permite hablar con respeto sobre sexualidad, salud sexual, disfunciones o problemas de pareja.</p>
+              <ul className="list-disc pl-4 space-y-1 text-[11px]" style={{ color: '#cbd5e1' }}>
+                <li><strong>Prohibida la pornografía</strong> o contenido sexualmente explícito.</li>
+                <li>Prohibido difundir fotos o conversaciones fuera de la comunidad.</li>
+                <li>Cualquier publicación reportada se oculta automáticamente mientras se evalúa.</li>
+              </ul>
+            </div>
+
+            <div className="flex gap-2">
+              {onBack && (
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className="flex-1 py-2.5 rounded-2xl bg-slate-800 text-xs font-bold cursor-pointer"
+                  style={{ color: '#cbd5e1' }}
+                >
+                  Salir
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setAcceptedAdultGate(true);
+                  try {
+                    localStorage.setItem(`burbuja_adult18_ok_${selectedCommunity.id}`, 'true');
+                  } catch {}
+                }}
+                className="flex-1 py-2.5 rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 text-xs font-black shadow-lg cursor-pointer"
+                style={{ color: '#ffffff' }}
+              >
+                Soy +18 y acepto
+              </button>
             </div>
           </div>
         </div>

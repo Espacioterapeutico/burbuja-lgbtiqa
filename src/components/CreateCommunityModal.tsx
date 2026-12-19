@@ -42,6 +42,7 @@ export const CreateCommunityModal: React.FC<CreateCommunityModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [isClosed, setIsClosed] = useState(false);
+  const [isAdult18, setIsAdult18] = useState(false);
   const [pinCode, setPinCode] = useState('');
   const [tagInput, setTagInput] = useState('');
   const [tags, setTags] = useState<string[]>(['EspacioSeguro']);
@@ -98,17 +99,24 @@ export const CreateCommunityModal: React.FC<CreateCommunityModalProps> = ({
 
     const finalIcon = identityMode === 'image' && customImage ? customImage : selectedIcon;
 
+    const finalIsClosed = isAdult18 ? true : isClosed;
+    const baseTags = tags.length > 0 ? [...tags] : ['EspacioSeguro'];
+    if (isAdult18 && !baseTags.some(t => t.toLowerCase() === '18+')) {
+      baseTags.unshift('18+');
+    }
+
     const newCommunity: Community = {
       id: `comm-${Date.now()}`,
       name: name.trim(),
       description: description.trim(),
-      category: category.trim() || 'General',
-      isClosed,
-      pinCode: isClosed ? (pinCode.trim().toUpperCase() || `COMM-${Math.floor(1000 + Math.random() * 9000)}`) : undefined,
+      category: isAdult18 ? (category.trim() ? `${category.trim()} (+18)` : 'Comunidad +18') : (category.trim() || 'General'),
+      isClosed: finalIsClosed,
+      isAdult18,
+      pinCode: finalIsClosed ? (pinCode.trim().toUpperCase() || `COMM-${Math.floor(1000 + Math.random() * 9000)}`) : undefined,
       icon: finalIcon,
       memberCount: 1,
       activeNow: 1, // Will require quorum (at least 3 to activate group chat)
-      tags: tags.length > 0 ? tags : ['EspacioSeguro'],
+      tags: baseTags,
       creatorId: currentUser.id,
       lastActivityAt: new Date().toISOString(),
       isPinned: false,
@@ -319,17 +327,51 @@ export const CreateCommunityModal: React.FC<CreateCommunityModalProps> = ({
             />
           </div>
 
-          {/* Privacy Toggle: Abierta vs Cerrada */}
-          <div>
-            <label className="block text-xs font-bold text-slate-300 mb-2">
+          {/* Privacy Toggle: Abierta vs Cerrada + Comunidad +18 / Sensible */}
+          <div className="space-y-3">
+            {/* Switch Comunidad +18 / Contenido Sensible */}
+            <div className="p-3.5 rounded-2xl bg-rose-950/25 border border-rose-500/40 space-y-2.5">
+              <label className="flex items-start justify-between gap-3 cursor-pointer">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-black">+18</span>
+                    <span className="text-xs font-black text-rose-200">
+                      Comunidad +18 / Contenido Sensible
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-300 leading-snug">
+                    Para hablar de temas de sexualidad, salud sexual, disfunciones o problemas de pareja. <strong>Siempre será cerrada</strong> y su vista previa saldrá protegida.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={isAdult18}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setIsAdult18(checked);
+                    if (checked) setIsClosed(true);
+                  }}
+                  className="w-4 h-4 mt-1 accent-rose-500 shrink-0 cursor-pointer"
+                />
+              </label>
+
+              <div className="p-2.5 rounded-xl bg-black/40 border border-rose-500/25 text-[10px] text-rose-200/90 leading-relaxed">
+                <strong>🚫 Regla obligatoria en todas las comunidades:</strong> Está estrictamente prohibido publicar <strong>pornografía o contenido sexualmente explícito</strong>. Cualquier foto o publicación reportada se ocultará automáticamente mientras se evalúa si es apropiada.
+              </div>
+            </div>
+
+            <label className="block text-xs font-bold text-slate-300">
               Tipo de Espacio y Privacidad
             </label>
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
+                disabled={isAdult18}
                 onClick={() => setIsClosed(false)}
                 className={`p-3 rounded-2xl border text-left transition-all flex flex-col gap-1 ${
-                  !isClosed
+                  isAdult18
+                    ? 'bg-slate-950/50 border-slate-800/60 text-slate-600 opacity-50 cursor-not-allowed'
+                    : !isClosed
                     ? 'bg-pink-950/40 border-pink-500 text-white shadow-sm'
                     : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
                 }`}
@@ -339,7 +381,9 @@ export const CreateCommunityModal: React.FC<CreateCommunityModalProps> = ({
                   <span>Abierta</span>
                 </div>
                 <p className="text-[10px] text-slate-400 leading-tight">
-                  Cualquier persona referida puede unirse y ver publicaciones.
+                  {isAdult18
+                    ? 'Deshabilitada: las comunidades +18 deben ser cerradas.'
+                    : 'Cualquier persona referida puede unirse y ver publicaciones.'}
                 </p>
               </button>
 

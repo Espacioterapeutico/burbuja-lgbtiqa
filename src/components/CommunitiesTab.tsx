@@ -56,6 +56,8 @@ interface CommunitiesTabProps {
   onOpenReport?: (contact: Contact) => void;
   onPublishPost?: (payload: MediaStudioPayload) => Promise<void> | void;
   onDeletePost?: (postId: string, communityId: string) => void;
+  onBanOrFlagPost?: (post: CommunityPost, community: Community, reason: string) => void;
+  onRestoreFlaggedPost?: (postId: string, communityId: string) => void;
   onSharePostToStory?: (post: CommunityPost, community: Community) => void;
   contacts?: Contact[];
   onInviteContactToCommunity?: (contact: Contact, community: Community) => void;
@@ -92,6 +94,8 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
   onOpenReport,
   onPublishPost,
   onDeletePost,
+  onBanOrFlagPost,
+  onRestoreFlaggedPost,
   onSharePostToStory,
   contacts = [],
   onInviteContactToCommunity,
@@ -150,6 +154,8 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
           onOpenReport={onOpenReport}
           onPublishPost={onPublishPost}
           onDeletePost={onDeletePost}
+          onBanOrFlagPost={onBanOrFlagPost}
+          onRestoreFlaggedPost={onRestoreFlaggedPost}
           onSharePostToStory={onSharePostToStory}
           contacts={contacts}
           onInviteContactToCommunity={onInviteContactToCommunity}
@@ -335,13 +341,16 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
           style={{ scrollSnapType: 'y mandatory' }}
         >
           {filteredCommunities.map((comm, idx) => {
-            const commPosts = posts.filter((p) => p.communityId === comm.id);
+            const isAdult18Comm =
+              !!comm.isAdult18 ||
+              comm.category?.includes('+18') ||
+              comm.tags?.some((t) => t.toLowerCase() === '18+');
+            const commPosts = posts.filter((p) => p.communityId === comm.id && !p.isHiddenUnderReview);
             const latestPost = commPosts[0];
-            const previewVideo = latestPost?.type === 'video' && latestPost.videoUrl ? latestPost.videoUrl : null;
+            const previewVideo = !isAdult18Comm && latestPost?.type === 'video' && latestPost.videoUrl ? latestPost.videoUrl : null;
             const previewPhoto =
               !previewVideo
-                ? latestPost?.mediaUrl ||
-                  (latestPost?.mediaUrls && latestPost.mediaUrls[0]) ||
+                ? (!isAdult18Comm ? latestPost?.mediaUrl || (latestPost?.mediaUrls && latestPost.mediaUrls[0]) : null) ||
                   (isImageIcon(comm.icon) ? comm.icon : null)
                 : null;
             const previewTextBg =
@@ -379,9 +388,21 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
                     <img
                       src={previewPhoto}
                       alt={comm.name}
-                      className="absolute inset-0 w-full h-full object-cover opacity-75"
+                      className={`absolute inset-0 w-full h-full object-cover ${isAdult18Comm ? 'opacity-45 blur-xl scale-110' : 'opacity-75'}`}
                     />
-                    {commPosts.length === 0 && (
+                    {isAdult18Comm && (
+                      <div className="absolute inset-0 flex items-center justify-center px-6 pb-40 text-center pointer-events-none z-10">
+                        <div className="px-4 py-3 rounded-3xl bg-rose-950/75 backdrop-blur-md border border-rose-400/50 space-y-1 shadow-xl max-w-[270px]">
+                          <p className="text-xs font-black keep-white" style={{ color: '#ffffff' }}>
+                            🔞 Comunidad +18 · Privada
+                          </p>
+                          <p className="text-[11px] leading-snug" style={{ color: '#fecdd3' }}>
+                            Contenido sensible protegido. Entra para leer las reglas y participar.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                    {!isAdult18Comm && commPosts.length === 0 && (
                       <div className="absolute inset-0 flex items-center justify-center px-6 pb-40 text-center pointer-events-none z-10">
                         <div className="px-4 py-3 rounded-3xl bg-black/50 backdrop-blur-md border border-white/25 space-y-1 shadow-xl max-w-[270px]">
                           <p className="text-xs font-black keep-white" style={{ color: '#ffffff' }}>

@@ -1391,6 +1391,26 @@ export function App() {
             return;
           }
 
+          if (m && m.community_id && m.community_id.startsWith('post_flag_')) {
+            const flaggedPostId = m.community_id.slice('post_flag_'.length);
+            try {
+              const flagInfo = JSON.parse(m.text || '{}');
+              setPosts((prev) =>
+                prev.map((p) =>
+                  p.id === flaggedPostId
+                    ? {
+                        ...p,
+                        isHiddenUnderReview: !!flagInfo.hidden,
+                        hiddenReason: flagInfo.hidden ? flagInfo.reason : undefined,
+                        hiddenByName: flagInfo.hidden ? flagInfo.by : undefined
+                      }
+                    : p
+                )
+              );
+            } catch {}
+            return;
+          }
+
           if (m && m.community_id === 'global_broadcast') {
             try {
               const incomingBc = JSON.parse(m.text) as GlobalBroadcast;
@@ -1548,6 +1568,7 @@ export function App() {
             !m.community_id.startsWith('comm_deleted_') &&
             !m.community_id.startsWith('comm_read_') &&
             !m.community_id.startsWith('msg_react_') &&
+            !m.community_id.startsWith('post_flag_') &&
             m.community_id !== 'global_broadcast'
           ) {
             const incomingCommMsg: ChatMessage = {
@@ -1783,14 +1804,39 @@ export function App() {
     let cancelled = false;
     const commIds = communities.map(c => c.id).filter(id => id && id !== 'none');
 
-    Promise.all(
-      commIds.map(async (cid) => {
-        const list = await mediaContentService.fetchCommunityPosts(cid);
-        return list;
-      })
-    ).then((results) => {
+    Promise.all([
+      ...commIds.map(async (cid) => mediaContentService.fetchCommunityPosts(cid)),
+      (async () => {
+        try {
+          const { data } = await supabase
+            .from('chat_messages')
+            .select('community_id, text, created_at')
+            .like('community_id', 'post_flag_%')
+            .order('created_at', { ascending: true })
+            .limit(100);
+          return data || [];
+        } catch {
+          return [];
+        }
+      })()
+    ]).then((results) => {
       if (cancelled) return;
-      const flat = results.flat();
+      const flagRows = results.pop() as any[];
+      const flagMap = new Map<string, { hidden: boolean; reason?: string; by?: string }>();
+      flagRows.forEach((row) => {
+        const pid = String(row.community_id || '').slice('post_flag_'.length);
+        try {
+          const parsed = JSON.parse(row.text || '{}');
+          flagMap.set(pid, { hidden: !!parsed.hidden, reason: parsed.reason, by: parsed.by });
+        } catch {}
+      });
+
+      const flat = (results as CommunityPost[][]).flat().map((p) => {
+        const fl = flagMap.get(p.id);
+        return fl
+          ? { ...p, isHiddenUnderReview: fl.hidden, hiddenReason: fl.reason, hiddenByName: fl.by }
+          : p;
+      });
       if (flat.length === 0) return;
       setPosts(prev => {
         const byId = new Map<string, CommunityPost>();
@@ -3812,6 +3858,63 @@ export function App() {
       });
   }, [isLoggedIn, currentUser?.pin]);
 
+  const handleBanOrFlagPost = async (post: CommunityPost, community: Community, reason: string) => {
+    // 1. Ocultar inmediatamente en estado local y caché
+    setPosts((prev) =>
+      prev.map((p) =>
+        p.id === post.id
+          ? { ...p, isHiddenUnderReview: true, hiddenReason: reason, hiddenByName: currentUser.name }
+          : p
+      )
+    );
+
+    // 2. Persistir en Supabase para ocultar automáticamente a TODOS los usuarios en tiempo real
+    try {
+      await supabase.from('chat_messages').insert([{
+        id: `flag-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        community_id: `post_flag_${post.id}`,
+        sender_name: currentUser.name,
+        sender_avatar: currentUser.avatar || '/logo.svg',
+        sender_pronouns: (currentUser.pin || '').toUpperCase().trim(),
+        text: JSON.stringify({ hidden: true, reason, by: currentUser.name, communityId: community.id })
+      }]);
+    } catch (err) {
+      console.warn('Error guardando baneo temporal de post:', err);
+    }
+
+    // 3. Enviar reporte formal al panel del Superadmin para evaluación
+    handleSubmitReport({
+      reportedUserId: post.creatorPin || post.creatorName,
+      reportedUserName: post.creatorName,
+      reportedUserAvatar: post.creatorAvatar || '/logo.svg',
+      reportedUserPin: post.creatorPin || 'N/A',
+      inviterPin: currentUser.pin || 'N/A',
+      inviterName: `Reportado por ${currentUser.name}`,
+      reason,
+      detail: `[Publicación oculta automáticamente en "${community.name}"] Contenido: "${(post.content || post.title || 'Media').slice(0, 120)}"`
+    });
+  };
+
+  const handleRestoreFlaggedPost = async (postId: string, communityId: string) => {
+    setPosts((prev) =>
+      prev.map((p) =>
+        p.id === postId
+          ? { ...p, isHiddenUnderReview: false, hiddenReason: undefined, hiddenByName: undefined }
+          : p
+      )
+    );
+    try {
+      await supabase.from('chat_messages').insert([{
+        id: `unflag-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        community_id: `post_flag_${postId}`,
+        sender_name: currentUser.name,
+        sender_avatar: currentUser.avatar || '/logo.svg',
+        sender_pronouns: (currentUser.pin || '').toUpperCase().trim(),
+        text: JSON.stringify({ hidden: false, communityId })
+      }]);
+    } catch {}
+  };
+
   const handleDismissBroadcastBanner = (broadcastId: string) => {
     setActiveBroadcastBanner(null);
     if (!currentUser?.pin) return;
@@ -4320,6 +4423,8 @@ export function App() {
                 onOpenReport={(contact) => setReportTargetContact(contact)}
                 onPublishPost={handlePublishCommunityPost}
                 onDeletePost={handleDeleteCommunityPost}
+                onBanOrFlagPost={handleBanOrFlagPost}
+                onRestoreFlaggedPost={handleRestoreFlaggedPost}
                 onSharePostToStory={handleSharePostToStory}
                 contacts={contacts}
                 onInviteContactToCommunity={handleInviteContactToCommunity}

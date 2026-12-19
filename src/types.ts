@@ -95,6 +95,9 @@ export interface StoryItem {
   musicTrack?: string;
   musicPreviewUrl?: string;
   isSensitive?: boolean;
+  isHiddenUnderReview?: boolean; // Oculta automáticamente tras reporte/baneo mientras se evalúa
+  hiddenReason?: string;
+  hiddenByName?: string;
   allowRepost?: boolean;
   sharedFromCommunity?: {
     id: string;
@@ -147,6 +150,7 @@ export interface Community {
   description: string;
   category: string;
   isClosed: boolean;
+  isAdult18?: boolean; // Comunidad +18 / Contenido sensible (siempre cerrada, sin pornografía)
   pinCode?: string;
   icon: string;
   memberCount: number;
@@ -197,6 +201,9 @@ export interface CommunityPost {
   overlayText?: string;
   overlayImageUrl?: string;
   isSensitive?: boolean;
+  isHiddenUnderReview?: boolean; // Oculta automáticamente tras reporte/baneo mientras se evalúa
+  hiddenReason?: string;
+  hiddenByName?: string;
   allowRepost?: boolean;
   pollQuestion?: string;
   pollOptions?: { id: string; text: string; votes: number }[];

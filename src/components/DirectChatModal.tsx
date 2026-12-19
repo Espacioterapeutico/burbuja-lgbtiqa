@@ -218,10 +218,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
       }
       requestAnimationFrame(() => {
         if (messagesContainerRef.current) {
-          const el = messagesContainerRef.current;
-          if (el.scrollHeight - el.scrollTop - el.clientHeight < 260) {
-            el.scrollTop = el.scrollHeight;
-          }
+          messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
         }
       });
     };
@@ -2009,6 +2006,51 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
 
         <div ref={messagesEndRef} />
       </div>
+
+      {/* Último mensaje anclado encima de la barra de escritura (siempre visible al abrir o escribir) */}
+      {chatList.length > 0 && (() => {
+        const lastMsg = chatList[chatList.length - 1];
+        const isLastFromMe =
+          lastMsg.senderName === currentUser.name ||
+          (isAdmin && lastMsg.senderName === 'Burbuja LGBTIQ');
+        const lastLabel = isLastFromMe ? 'Tú' : (lastMsg.senderName || contact.name).split(' ')[0];
+        const rawLastText = lastMsg.text || '';
+        const cleanLastText = rawLastText.startsWith('[BURBUJA_STICKER]')
+          ? '🫧 Sticker'
+          : rawLastText.startsWith('[VIEW_ONCE]')
+          ? '① Foto para ver una vez'
+          : lastMsg.isZump || rawLastText === '⚡ ¡ZUMBIDO!'
+          ? '⚡ ¡ZUMBIDO!'
+          : rawLastText.replace(/^\[REPLY:[^\]]+\]\s*/, '') || (lastMsg.imageUrl ? '📷 Foto' : lastMsg.audioUrl ? '🎙️ Nota de voz' : '');
+
+        return (
+          <button
+            type="button"
+            onClick={() => {
+              if (messagesContainerRef.current) {
+                messagesContainerRef.current.scrollTo({
+                  top: messagesContainerRef.current.scrollHeight,
+                  behavior: 'smooth'
+                });
+              }
+            }}
+            className="w-full px-3 py-1.5 bg-slate-900/95 border-t border-slate-800/90 flex items-center justify-between gap-2 text-left shrink-0 cursor-pointer hover:bg-slate-800/80 transition-colors"
+            title="Ir al último mensaje"
+          >
+            <div className="flex items-center gap-1.5 min-w-0 flex-1">
+              <span className="text-[10px] font-black text-pink-400 shrink-0">
+                Último · {lastLabel}:
+              </span>
+              <span className="text-[11px] text-slate-300 truncate">
+                {cleanLastText}
+              </span>
+            </div>
+            <span className="text-[10px] font-mono text-slate-500 shrink-0">
+              {lastMsg.timestamp}
+            </span>
+          </button>
+        );
+      })()}
 
       {/* Preview de hasta 10 fotos adjuntas antes de enviar con opción "Ver una sola vez" */}
       {attachedPhotos.length > 0 && (

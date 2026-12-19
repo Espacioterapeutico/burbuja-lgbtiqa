@@ -223,6 +223,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const [isStudioOpen, setIsStudioOpen] = useState(false);
   const [studioInitialMode, setStudioInitialMode] = useState<PostType>('image');
   const [revealedSensitiveIds, setRevealedSensitiveIds] = useState<Record<string, boolean>>({});
+  const [postLikers, setPostLikers] = useState<Record<string, { name: string; avatar: string; pin: string }[]>>({});
+  const [likersModalPostId, setLikersModalPostId] = useState<string | null>(null);
+  const likeLongPressTimerRef = useRef<any>(null);
+  const likeLongPressFiredRef = useRef(false);
   const [flaggingPostTarget, setFlaggingPostTarget] = useState<CommunityPost | null>(null);
   const isAdult18Community =
     !!selectedCommunity.isAdult18 ||
@@ -338,6 +342,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   useBackHandler('community-inspected-msg', !!inspectedChatMsg, () => setInspectedChatMsg(null), 35);
   useBackHandler('community-selected-chat-user', !!selectedChatUser, () => setSelectedChatUser(null), 30);
   useBackHandler('community-metrics', !!selectedPostMetrics, () => setSelectedPostMetrics(null), 30);
+  useBackHandler('community-likers-modal', !!likersModalPostId, () => setLikersModalPostId(null), 32);
   useBackHandler('community-comments', !!activeCommentsPostId, () => setActiveCommentsPostId(null), 25);
   useBackHandler('community-floating-chat', isChatOpen, () => setIsChatOpen(false), 20);
   useBackHandler('community-media-menu', isMediaMenuOpen, () => setIsMediaMenuOpen(false), 22);
@@ -584,6 +589,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         if (cancelled || error || !data) return;
 
         const likersByPost: Record<string, Set<string>> = {};
+        const likerDetailsByPost: Record<string, Map<string, { name: string; avatar: string; pin: string }>> = {};
         const loadedComments: Record<string, PostComment[]> = {};
 
         data.forEach((row: any) => {
@@ -593,6 +599,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             const likerKey = String(row.sender_pronouns || row.sender_name || row.id).toUpperCase().trim();
             if (!likersByPost[pid]) likersByPost[pid] = new Set();
             likersByPost[pid].add(likerKey);
+            if (!likerDetailsByPost[pid]) likerDetailsByPost[pid] = new Map();
+            if (!likerDetailsByPost[pid].has(likerKey)) {
+              likerDetailsByPost[pid].set(likerKey, {
+                name: row.sender_name || 'Miembro',
+                avatar: row.sender_avatar || '/logo.svg',
+                pin: String(row.sender_pronouns || '').toUpperCase().trim()
+              });
+            }
           } else if (cid.startsWith('post_comment_')) {
             const pid = cid.slice('post_comment_'.length);
             if (!loadedComments[pid]) loadedComments[pid] = [];
@@ -612,14 +626,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
         const nextCounts: Record<string, number> = {};
         const nextLiked: Record<string, boolean> = {};
+        const nextLikers: Record<string, { name: string; avatar: string; pin: string }[]> = {};
         postIds.forEach(pid => {
           const set = likersByPost[pid];
           nextCounts[pid] = set ? set.size : 0;
           nextLiked[pid] = !!(set && myPin && set.has(myPin));
+          nextLikers[pid] = likerDetailsByPost[pid] ? Array.from(likerDetailsByPost[pid].values()) : [];
         });
 
         setPostLikeCounts(prev => ({ ...prev, ...nextCounts }));
         setLikedPosts(prev => ({ ...prev, ...nextLiked }));
+        setPostLikers(prev => ({ ...prev, ...nextLikers }));
         setPostComments(prev => {
           const merged = { ...prev };
           postIds.forEach(pid => {
@@ -661,6 +678,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       ...prev,
       [postId]: Math.max(0, (prev[postId] || 0) + (nextLiked ? 1 : -1))
     }));
+    setPostLikers(prev => {
+      const list = prev[postId] || [];
+      if (nextLiked) {
+        if (list.some(l => l.pin === myPin || l.name === currentUser.name)) return prev;
+        return {
+          ...prev,
+          [postId]: [{ name: currentUser.name, avatar: currentUser.avatar || '/logo.svg', pin: myPin }, ...list]
+        };
+      }
+      return {
+        ...prev,
+        [postId]: list.filter(l => l.pin !== myPin && l.name !== currentUser.name)
+      };
+    });
 
     if (nextLiked) {
       confetti({
@@ -1672,22 +1703,61 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     </div>
                   </div>
 
-                  {/* 1. Botón de Like */}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleLike(post.id);
-                    }}
-                    className="flex flex-col items-center gap-0.5 text-white active:scale-125 transition-transform"
-                  >
-                    <div className={`p-2.5 rounded-full ${isLiked ? 'bg-pink-600/90' : 'bg-black/50 hover:bg-black/70'} backdrop-blur-md shadow-md`}>
+                  {/* 1. Botón de Like (tocar = dar like, mantener presionado = ver quién dio like) */}
+                  <div className="flex flex-col items-center gap-0.5 text-white select-none">
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        likeLongPressFiredRef.current = false;
+                        if (likeLongPressTimerRef.current) clearTimeout(likeLongPressTimerRef.current);
+                        likeLongPressTimerRef.current = setTimeout(() => {
+                          likeLongPressFiredRef.current = true;
+                          if (typeof navigator !== 'undefined' && navigator.vibrate) {
+                            navigator.vibrate(25);
+                          }
+                          setLikersModalPostId(post.id);
+                        }, 400);
+                      }}
+                      onPointerUp={() => {
+                        if (likeLongPressTimerRef.current) clearTimeout(likeLongPressTimerRef.current);
+                      }}
+                      onPointerLeave={() => {
+                        if (likeLongPressTimerRef.current) clearTimeout(likeLongPressTimerRef.current);
+                      }}
+                      onPointerCancel={() => {
+                        if (likeLongPressTimerRef.current) clearTimeout(likeLongPressTimerRef.current);
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setLikersModalPostId(post.id);
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (likeLongPressFiredRef.current) {
+                          likeLongPressFiredRef.current = false;
+                          return;
+                        }
+                        toggleLike(post.id);
+                      }}
+                      className={`p-2.5 rounded-full ${isLiked ? 'bg-pink-600/90' : 'bg-black/50 hover:bg-black/70'} backdrop-blur-md shadow-md active:scale-125 transition-transform cursor-pointer`}
+                      title="Toca para dar like • Mantén presionado para ver quién dio like"
+                    >
                       <Heart className={`w-5 h-5 ${isLiked ? 'fill-white text-white' : 'text-white'}`} />
-                    </div>
-                    <span className="text-[11px] font-bold drop-shadow">
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setLikersModalPostId(post.id);
+                      }}
+                      className="text-[11px] font-bold drop-shadow px-1.5 py-0.5 rounded-full hover:bg-black/40 cursor-pointer"
+                      title="Ver quién le dio like"
+                    >
                       {post.likes + (postLikeCounts[post.id] || 0)}
-                    </span>
-                  </button>
+                    </button>
+                  </div>
 
                   {/* 2. Botón de Comentarios */}
                   <button
@@ -3121,6 +3191,89 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     </div>
                   );
                 })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Personas que le dieron like (al mantener presionado ❤️ o tocar el número) */}
+      {likersModalPostId && (
+        <div
+          onClick={() => setLikersModalPostId(null)}
+          className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-t-3xl sm:rounded-3xl p-5 border border-slate-700 shadow-2xl space-y-3.5 max-h-[65dvh] flex flex-col animate-in slide-in-from-bottom-4 duration-200"
+            style={{ backgroundColor: '#0f172a', color: '#ffffff' }}
+          >
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-full bg-pink-500/20 border border-pink-500/40 flex items-center justify-center">
+                  <Heart className="w-4 h-4 fill-pink-500 text-pink-500" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black" style={{ color: '#ffffff' }}>
+                    Me gusta ({(postLikers[likersModalPostId] || []).length})
+                  </h3>
+                  <p className="text-[10px]" style={{ color: '#94a3b8' }}>
+                    Personas que reaccionaron a esta publicación
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLikersModalPostId(null)}
+                className="p-1.5 rounded-full bg-slate-800 cursor-pointer"
+                style={{ color: '#ffffff' }}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+              {(postLikers[likersModalPostId] || []).length === 0 ? (
+                <div className="py-8 text-center space-y-1">
+                  <p className="text-xs font-bold" style={{ color: '#cbd5e1' }}>
+                    Aún nadie ha dado like
+                  </p>
+                  <p className="text-[11px]" style={{ color: '#94a3b8' }}>
+                    Toca el ❤️ para ser la primera persona
+                  </p>
+                </div>
+              ) : (
+                (postLikers[likersModalPostId] || []).map((liker, idx) => (
+                  <button
+                    key={`${liker.pin || liker.name}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      setLikersModalPostId(null);
+                      handleOpenUserProfile(liker.name, liker.avatar, 'Comunidad');
+                    }}
+                    className="w-full p-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 border border-slate-800 flex items-center gap-3 text-left transition-colors cursor-pointer"
+                  >
+                    <img
+                      src={liker.avatar || '/logo.svg'}
+                      alt={liker.name}
+                      className="w-10 h-10 rounded-full object-cover border-2 border-pink-500/60 shrink-0"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = '/logo.svg';
+                      }}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold truncate" style={{ color: '#ffffff' }}>
+                        {liker.name}
+                      </p>
+                      {liker.pin && (
+                        <p className="text-[10px] font-mono text-pink-300 truncate">
+                          {liker.pin}
+                        </p>
+                      )}
+                    </div>
+                    <Heart className="w-4 h-4 fill-pink-500 text-pink-500 shrink-0" />
+                  </button>
+                ))
               )}
             </div>
           </div>

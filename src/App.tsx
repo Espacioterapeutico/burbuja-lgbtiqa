@@ -4344,6 +4344,7 @@ export function App() {
                 onOpenSuperadmin={() => setIsSuperadminOpen(true)}
                 onUpdateStatus={handleUpdateStatus}
                 onUpdatePersonalMessage={handleUpdatePersonalMessage}
+                onToggleRadarVisible={handleToggleRadarVisible}
                 onToggleWhatsAppBridge={handleToggleWhatsAppBridge}
                 onLogout={handleLogout}
                 onDeleteAccount={handleDeleteAccountPermanently}

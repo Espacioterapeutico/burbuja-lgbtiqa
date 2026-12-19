@@ -18,7 +18,8 @@ import {
   Bell,
   BellOff,
   ChevronDown,
-  QrCode
+  QrCode,
+  Radio
 } from 'lucide-react';
 import type { UserProfile, UserStatus, StandardUserStatus, CustomStatusItem } from '../types';
 import { parseMusicLink } from '../utils/musicParser';
@@ -37,6 +38,7 @@ interface ProfileTabProps {
   onOpenSuperadmin?: () => void;
   onUpdateStatus: (status: UserStatus, customLabel?: string, customColor?: string) => void;
   onUpdatePersonalMessage: (msg: string) => void;
+  onToggleRadarVisible?: (active: boolean) => void;
   onToggleWhatsAppBridge?: () => void;
   onLogout: () => void;
   onDeleteAccount?: () => void;
@@ -71,6 +73,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   onOpenSuperadmin,
   onUpdateStatus,
   onUpdatePersonalMessage,
+  onToggleRadarVisible,
   onToggleWhatsAppBridge,
   onLogout,
   onDeleteAccount
@@ -603,6 +606,78 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
           </div>
         )}
       </div>
+
+      {/* ===================================================================== */}
+      {/* BLOQUE 2.5: BURBUJA ACTIVA (RADAR DE PERSONAS CERCANAS)               */}
+      {/* ===================================================================== */}
+      {onToggleRadarVisible && (
+        <button
+          type="button"
+          onClick={() => onToggleRadarVisible(!currentUser.radarVisible)}
+          className={`w-full p-4 rounded-3xl border shadow-md flex items-center justify-between gap-3 text-left transition-all active:scale-[0.99] cursor-pointer ${
+            currentUser.radarVisible
+              ? theme === 'light'
+                ? 'bg-pink-50/90 border-pink-300 shadow-pink-200/50'
+                : 'bg-pink-950/35 border-pink-500/50 shadow-pink-950/40'
+              : theme === 'light'
+              ? 'bg-white border-slate-200'
+              : 'bg-slate-900/90 border-slate-800'
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className={`w-9 h-9 rounded-2xl flex items-center justify-center shrink-0 border transition-colors ${
+                currentUser.radarVisible
+                  ? 'bg-pink-500/20 border-pink-400/50 text-pink-500'
+                  : theme === 'light'
+                  ? 'bg-slate-100 border-slate-200 text-slate-400'
+                  : 'bg-slate-950 border-slate-800 text-slate-500'
+              }`}
+            >
+              <Radio className={`w-4 h-4 ${currentUser.radarVisible ? 'animate-pulse' : ''}`} />
+            </div>
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span
+                  className={`text-sm font-black truncate ${
+                    theme === 'light' ? 'text-slate-900' : 'text-white'
+                  }`}
+                >
+                  Burbuja Activa
+                </span>
+                <span
+                  className={`text-[9px] px-2 py-0.5 rounded-full font-black uppercase tracking-wider ${
+                    currentUser.radarVisible
+                      ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-300'
+                      : 'bg-slate-500/15 text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {currentUser.radarVisible ? 'Visible' : 'Oculta'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                {currentUser.radarVisible
+                  ? 'Otras personas cercanas pueden encontrarte en el radar'
+                  : 'Actívala para aparecer al explorar personas cercanas'}
+              </p>
+            </div>
+          </div>
+
+          {/* Switch visual */}
+          <div
+            className={`w-12 h-7 rounded-full p-1 transition-colors shrink-0 flex items-center ${
+              currentUser.radarVisible
+                ? 'bg-gradient-to-r from-pink-500 to-purple-500 justify-end'
+                : theme === 'light'
+                ? 'bg-slate-300 justify-start'
+                : 'bg-slate-700 justify-start'
+            }`}
+          >
+            <span className="w-5 h-5 rounded-full bg-white shadow-md block transition-transform" />
+          </div>
+        </button>
+      )}
 
       {/* ===================================================================== */}
       {/* BLOQUE 3: OPCIONES Y SEGURIDAD                                        */}

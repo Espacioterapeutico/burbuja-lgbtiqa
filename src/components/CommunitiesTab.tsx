@@ -179,7 +179,10 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
     !!icon && (icon.startsWith('http') || icon.startsWith('data:') || icon.startsWith('/'));
 
   return (
-    <div className="community-view relative w-full h-[calc(100dvh-132px)] min-h-[520px] sm:h-[700px] rounded-3xl overflow-hidden bg-slate-950 border border-slate-800/90 shadow-2xl flex flex-col animate-in fade-in duration-200 text-left">
+    <div
+      className="community-view relative w-full h-[calc(100dvh-132px)] min-h-[520px] sm:h-[700px] rounded-3xl overflow-hidden border border-slate-800/90 shadow-2xl flex flex-col animate-in fade-in duration-200 text-left"
+      style={{ backgroundColor: '#020617' }}
+    >
       {/* 1. HEADER FLOTANTE SUPERIOR (Sobre el feed estilo TikTok) */}
       <div className="absolute top-0 inset-x-0 z-30 px-3.5 pt-3.5 pb-6 bg-gradient-to-b from-black/90 via-black/55 to-transparent pointer-events-auto">
         <div className="flex items-center justify-between gap-2">
@@ -372,11 +375,25 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
                     className="absolute inset-0 w-full h-full object-cover opacity-80"
                   />
                 ) : previewPhoto ? (
-                  <img
-                    src={previewPhoto}
-                    alt={comm.name}
-                    className="absolute inset-0 w-full h-full object-cover opacity-75"
-                  />
+                  <>
+                    <img
+                      src={previewPhoto}
+                      alt={comm.name}
+                      className="absolute inset-0 w-full h-full object-cover opacity-75"
+                    />
+                    {commPosts.length === 0 && (
+                      <div className="absolute inset-0 flex items-center justify-center px-6 pb-40 text-center pointer-events-none z-10">
+                        <div className="px-4 py-3 rounded-3xl bg-black/50 backdrop-blur-md border border-white/25 space-y-1 shadow-xl max-w-[270px]">
+                          <p className="text-xs font-black keep-white" style={{ color: '#ffffff' }}>
+                            ✨ Aún no hay publicaciones aquí
+                          </p>
+                          <p className="text-[11px] leading-snug" style={{ color: '#e2e8f0' }}>
+                            ¡Entra y sé la primera persona en subir una foto, video, audio o texto!
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </>
                 ) : latestPost && (latestPost.type === 'text' || latestPost.type === 'poll' || latestPost.type === 'audio') ? (
                   <div className="absolute inset-0 flex items-center justify-center px-8 pb-36 pointer-events-none">
                     <div className="w-full max-w-[290px] rounded-[36px] px-6 py-7 text-center backdrop-blur-md border-2 border-white/40 bg-white/15 shadow-[0_14px_40px_rgba(0,0,0,0.35)]">
@@ -389,18 +406,39 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
                     </div>
                   </div>
                 ) : (
-                  /* Decoración orgánica de burbujas flotantes cuando aún no hay publicaciones */
-                  <div className="absolute inset-0 overflow-hidden pointer-events-none">
-                    <div className="absolute top-[18%] left-[12%] w-44 h-44 rounded-full bg-pink-500/20 blur-2xl animate-pulse" />
-                    <div className="absolute top-[30%] right-[8%] w-52 h-52 rounded-full bg-cyan-400/15 blur-3xl" />
-                    <div className="absolute top-[22%] left-1/2 -translate-x-1/2 w-36 h-36 rounded-full border-2 border-white/25 bg-white/10 backdrop-blur-md flex items-center justify-center shadow-[0_14px_40px_rgba(0,0,0,0.35),inset_0_0_24px_rgba(255,255,255,0.25)]">
-                      <span className="text-6xl drop-shadow-xl">{comm.icon || '🫧'}</span>
+                  /* Invitación visual cuando la comunidad aún no tiene publicaciones */
+                  <div className="absolute inset-0 flex flex-col items-center justify-center px-6 pb-40 text-center pointer-events-none">
+                    <div className="absolute top-[16%] left-[12%] w-44 h-44 rounded-full bg-pink-500/25 blur-2xl animate-pulse" />
+                    <div className="absolute top-[28%] right-[8%] w-52 h-52 rounded-full bg-cyan-400/20 blur-3xl" />
+
+                    <div className="relative z-10 flex flex-col items-center gap-3 max-w-[280px]">
+                      <div className="w-24 h-24 rounded-full border-2 border-white/35 bg-white/15 backdrop-blur-md flex items-center justify-center shadow-[0_14px_40px_rgba(0,0,0,0.35),inset_0_0_24px_rgba(255,255,255,0.28)] overflow-hidden">
+                        {isImageIcon(comm.icon) ? (
+                          <img src={comm.icon} alt={comm.name} className="w-full h-full object-cover" />
+                        ) : (
+                          <span className="text-5xl drop-shadow-xl">{comm.icon || '🫧'}</span>
+                        )}
+                      </div>
+                      <div className="px-4 py-3 rounded-3xl bg-black/35 backdrop-blur-md border border-white/20 space-y-1 shadow-xl">
+                        <p className="text-xs font-black keep-white" style={{ color: '#ffffff' }}>
+                          ✨ Aún no hay publicaciones aquí
+                        </p>
+                        <p className="text-[11px] leading-snug" style={{ color: '#e2e8f0' }}>
+                          ¡Entra y sé la primera persona en subir una foto, video, audio o texto!
+                        </p>
+                      </div>
                     </div>
                   </div>
                 )}
 
-                {/* Gradiente oscuro para legibilidad total */}
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/65 to-black/30 pointer-events-none" />
+                {/* Gradiente oscuro inline (inmune al override .from-slate-950 de modo claro) */}
+                <div
+                  className="absolute inset-0 pointer-events-none"
+                  style={{
+                    background:
+                      'linear-gradient(to top, rgba(2,6,23,0.92) 0%, rgba(2,6,23,0.42) 48%, rgba(0,0,0,0.22) 100%)'
+                  }}
+                />
 
                 {/* Barra lateral derecha de acciones rápidas (estilo TikTok) */}
                 <div className="absolute right-3 bottom-28 z-20 flex flex-col items-center gap-3.5 pointer-events-auto">

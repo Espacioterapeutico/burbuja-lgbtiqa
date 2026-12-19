@@ -194,6 +194,50 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
   const [viewOncePhoto, setViewOncePhoto] = useState<{ id: string; url: string } | null>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isZumping, setIsZumping] = useState(false);
+  const [viewportStyle, setViewportStyle] = useState<{ top: number; height: number } | null>(null);
+
+  // Mantener cabecera, mensajes e input siempre dentro del área visible cuando se abre el teclado móvil
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined') {
+      setViewportStyle(null);
+      return;
+    }
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const syncViewport = () => {
+      const vv = window.visualViewport;
+      if (vv) {
+        setViewportStyle({
+          top: Math.max(0, Math.round(vv.offsetTop)),
+          height: Math.round(vv.height)
+        });
+      } else {
+        setViewportStyle({ top: 0, height: window.innerHeight });
+      }
+      requestAnimationFrame(() => {
+        if (messagesContainerRef.current) {
+          const el = messagesContainerRef.current;
+          if (el.scrollHeight - el.scrollTop - el.clientHeight < 260) {
+            el.scrollTop = el.scrollHeight;
+          }
+        }
+      });
+    };
+
+    syncViewport();
+    window.visualViewport?.addEventListener('resize', syncViewport);
+    window.visualViewport?.addEventListener('scroll', syncViewport);
+    window.addEventListener('resize', syncViewport);
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.visualViewport?.removeEventListener('resize', syncViewport);
+      window.visualViewport?.removeEventListener('scroll', syncViewport);
+      window.removeEventListener('resize', syncViewport);
+    };
+  }, [isOpen]);
   const [isStickerPickerOpen, setIsStickerPickerOpen] = useState(false);
   const [isStickerCreatorOpen, setIsStickerCreatorOpen] = useState(false);
   const [stickerRefreshKey, setStickerRefreshKey] = useState(0);
@@ -1285,9 +1329,14 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
 
   return (
     <div
-      className={`fixed inset-y-0 right-0 z-50 w-full max-w-md bg-slate-950/98 backdrop-blur-2xl border-l border-slate-800 shadow-2xl flex flex-col justify-between animate-in slide-in-from-right duration-300 ${
-        isZumping ? 'zump-active' : ''
-      }`}
+      style={
+        viewportStyle
+          ? { top: `${viewportStyle.top}px`, height: `${viewportStyle.height}px` }
+          : undefined
+      }
+      className={`fixed right-0 z-50 w-full max-w-md bg-slate-950/98 backdrop-blur-2xl border-l border-slate-800 shadow-2xl flex flex-col justify-between overflow-hidden animate-in slide-in-from-right duration-300 ${
+        viewportStyle ? '' : 'inset-y-0'
+      } ${isZumping ? 'zump-active' : ''}`}
     >
       {/* Estilos CSS para el temblor de zumbido */}
       <style>{`

@@ -105,6 +105,28 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
   const [showInvitesDrawer, setShowInvitesDrawer] = useState(false);
   const feedRef = useRef<HTMLDivElement | null>(null);
 
+  // Filtrado y ordenamiento ANTES de cualquier return condicional (Regla de Hooks de React)
+  const filteredCommunities = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    return [...communities]
+      .filter((c) => {
+        if (!q) return true;
+        return (
+          c.name.toLowerCase().includes(q) ||
+          c.description.toLowerCase().includes(q) ||
+          c.category.toLowerCase().includes(q) ||
+          c.tags?.some((t) => t.toLowerCase().includes(q))
+        );
+      })
+      .sort((a, b) => {
+        if (a.isPinned && !b.isPinned) return -1;
+        if (!a.isPinned && b.isPinned) return 1;
+        if (a.isJoined && !b.isJoined) return -1;
+        if (!a.isJoined && b.isJoined) return 1;
+        return (b.memberCount || 0) - (a.memberCount || 0);
+      });
+  }, [communities, searchQuery]);
+
   // Si hay una comunidad seleccionada con id válido y diferente de 'none', mostramos la vista completa del chat y muro
   if (selectedCommunity && selectedCommunity.id !== 'none') {
     return (
@@ -135,28 +157,6 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
       </div>
     );
   }
-
-  // Filtrado y ordenamiento: Fijadas primero, luego mis comunidades, luego públicas para descubrir
-  const filteredCommunities = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
-    return [...communities]
-      .filter((c) => {
-        if (!q) return true;
-        return (
-          c.name.toLowerCase().includes(q) ||
-          c.description.toLowerCase().includes(q) ||
-          c.category.toLowerCase().includes(q) ||
-          c.tags?.some((t) => t.toLowerCase().includes(q))
-        );
-      })
-      .sort((a, b) => {
-        if (a.isPinned && !b.isPinned) return -1;
-        if (!a.isPinned && b.isPinned) return 1;
-        if (a.isJoined && !b.isJoined) return -1;
-        if (!a.isJoined && b.isJoined) return 1;
-        return (b.memberCount || 0) - (a.memberCount || 0);
-      });
-  }, [communities, searchQuery]);
 
   const handleScroll = () => {
     const el = feedRef.current;
@@ -334,10 +334,17 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
           {filteredCommunities.map((comm, idx) => {
             const commPosts = posts.filter((p) => p.communityId === comm.id);
             const latestPost = commPosts[0];
+            const previewVideo = latestPost?.type === 'video' && latestPost.videoUrl ? latestPost.videoUrl : null;
             const previewPhoto =
-              latestPost?.mediaUrl ||
-              (latestPost?.mediaUrls && latestPost.mediaUrls[0]) ||
-              (isImageIcon(comm.icon) ? comm.icon : null);
+              !previewVideo
+                ? latestPost?.mediaUrl ||
+                  (latestPost?.mediaUrls && latestPost.mediaUrls[0]) ||
+                  (isImageIcon(comm.icon) ? comm.icon : null)
+                : null;
+            const previewTextBg =
+              !previewVideo && !previewPhoto && latestPost?.postBg && !latestPost.postBg.startsWith('from-')
+                ? latestPost.postBg
+                : null;
             const hasQuorum = (comm.activeNow || 0) >= 3;
             const isCreatorOrMod =
               comm.creatorId === currentUser.id ||
@@ -351,18 +358,38 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
                 className="w-full h-full snap-start snap-always shrink-0 relative flex flex-col justify-end overflow-hidden select-none"
                 style={{
                   scrollSnapStop: 'always',
-                  background: CARD_GRADIENTS[idx % CARD_GRADIENTS.length]
+                  background: previewTextBg || CARD_GRADIENTS[idx % CARD_GRADIENTS.length]
                 }}
               >
-                {/* Fondo Visual / Previsualización */}
-                {previewPhoto ? (
+                {/* Fondo Visual / Previsualización en vivo (Video, Foto, Texto o Burbuja) */}
+                {previewVideo ? (
+                  <video
+                    src={previewVideo}
+                    autoPlay
+                    muted
+                    loop
+                    playsInline
+                    className="absolute inset-0 w-full h-full object-cover opacity-80"
+                  />
+                ) : previewPhoto ? (
                   <img
                     src={previewPhoto}
                     alt={comm.name}
-                    className="absolute inset-0 w-full h-full object-cover opacity-55 scale-105"
+                    className="absolute inset-0 w-full h-full object-cover opacity-75"
                   />
+                ) : latestPost && (latestPost.type === 'text' || latestPost.type === 'poll' || latestPost.type === 'audio') ? (
+                  <div className="absolute inset-0 flex items-center justify-center px-8 pb-36 pointer-events-none">
+                    <div className="w-full max-w-[290px] rounded-[36px] px-6 py-7 text-center backdrop-blur-md border-2 border-white/40 bg-white/15 shadow-[0_14px_40px_rgba(0,0,0,0.35)]">
+                      <p
+                        className="text-base font-black leading-snug line-clamp-4 drop-shadow"
+                        style={{ color: latestPost.textColor || '#ffffff' }}
+                      >
+                        {latestPost.pollQuestion || latestPost.content || latestPost.title}
+                      </p>
+                    </div>
+                  </div>
                 ) : (
-                  /* Decoración orgánica de burbujas flotantes cuando no hay foto de portada */
+                  /* Decoración orgánica de burbujas flotantes cuando aún no hay publicaciones */
                   <div className="absolute inset-0 overflow-hidden pointer-events-none">
                     <div className="absolute top-[18%] left-[12%] w-44 h-44 rounded-full bg-pink-500/20 blur-2xl animate-pulse" />
                     <div className="absolute top-[30%] right-[8%] w-52 h-52 rounded-full bg-cyan-400/15 blur-3xl" />

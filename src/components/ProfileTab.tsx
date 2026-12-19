@@ -80,9 +80,9 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   const [draftMsg, setDraftMsg] = useState(currentUser.personalMessage);
   const [isApkModalOpen, setIsApkModalOpen] = useState(false);
 
-  // Bloques desplegables
+  // Bloques desplegables (ambos cerrados por defecto para mantener la vista limpia)
   const [isStatusDropdownOpen, setIsStatusDropdownOpen] = useState(false);
-  const [isSecurityOpen, setIsSecurityOpen] = useState(true);
+  const [isSecurityOpen, setIsSecurityOpen] = useState(false);
 
   // Estado de notificaciones Push (Google FCM en segundo plano)
   const [pushPermission, setPushPermission] = useState<PushPermissionState>(() =>

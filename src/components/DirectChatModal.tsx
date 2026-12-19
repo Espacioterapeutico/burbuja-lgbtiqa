@@ -196,6 +196,16 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
   const [isZumping, setIsZumping] = useState(false);
   const [viewportStyle, setViewportStyle] = useState<{ top: number; height: number } | null>(null);
 
+  const scrollChatToBottom = (instant = true) => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    if (instant) {
+      el.scrollTop = el.scrollHeight;
+    } else {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    }
+  };
+
   // Mantener cabecera, mensajes e input siempre dentro del área visible cuando se abre el teclado móvil
   useEffect(() => {
     if (!isOpen || typeof window === 'undefined') {
@@ -216,11 +226,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
       } else {
         setViewportStyle({ top: 0, height: window.innerHeight });
       }
-      requestAnimationFrame(() => {
-        if (messagesContainerRef.current) {
-          messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
-        }
-      });
+      requestAnimationFrame(() => scrollChatToBottom(true));
     };
 
     syncViewport();
@@ -235,6 +241,18 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
       window.removeEventListener('resize', syncViewport);
     };
   }, [isOpen]);
+
+  // Cada vez que cambia la altura visible (teclado se abre o cierra), anclar la última burbuja arriba de la barra de escritura
+  useEffect(() => {
+    if (!isOpen) return;
+    scrollChatToBottom(true);
+    const raf = requestAnimationFrame(() => scrollChatToBottom(true));
+    const t1 = window.setTimeout(() => scrollChatToBottom(true), 120);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(t1);
+    };
+  }, [isOpen, viewportStyle?.height]);
   const [isStickerPickerOpen, setIsStickerPickerOpen] = useState(false);
   const [isStickerCreatorOpen, setIsStickerCreatorOpen] = useState(false);
   const [stickerRefreshKey, setStickerRefreshKey] = useState(0);
@@ -1504,8 +1522,13 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
         </div>
       </div>
 
-      {/* Cuerpo de Mensajes */}
-      <div ref={messagesContainerRef} className="flex-1 overflow-y-auto p-4 space-y-3">
+      {/* Cuerpo de Mensajes: última burbuja siempre anclada arriba de la barra de escritura */}
+      <div
+        ref={messagesContainerRef}
+        className="flex-1 min-h-0 overflow-y-auto px-4 py-3 flex flex-col"
+        style={{ overflowAnchor: 'auto' }}
+      >
+        <div className="mt-auto space-y-3">
         {/* Banner de Cifrado y Consentimiento */}
         <div className="text-center py-2">
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-[11px] text-slate-400">
@@ -2005,52 +2028,8 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
         })}
 
         <div ref={messagesEndRef} />
+        </div>
       </div>
-
-      {/* Último mensaje anclado encima de la barra de escritura (siempre visible al abrir o escribir) */}
-      {chatList.length > 0 && (() => {
-        const lastMsg = chatList[chatList.length - 1];
-        const isLastFromMe =
-          lastMsg.senderName === currentUser.name ||
-          (isAdmin && lastMsg.senderName === 'Burbuja LGBTIQ');
-        const lastLabel = isLastFromMe ? 'Tú' : (lastMsg.senderName || contact.name).split(' ')[0];
-        const rawLastText = lastMsg.text || '';
-        const cleanLastText = rawLastText.startsWith('[BURBUJA_STICKER]')
-          ? '🫧 Sticker'
-          : rawLastText.startsWith('[VIEW_ONCE]')
-          ? '① Foto para ver una vez'
-          : lastMsg.isZump || rawLastText === '⚡ ¡ZUMBIDO!'
-          ? '⚡ ¡ZUMBIDO!'
-          : rawLastText.replace(/^\[REPLY:[^\]]+\]\s*/, '') || (lastMsg.imageUrl ? '📷 Foto' : lastMsg.audioUrl ? '🎙️ Nota de voz' : '');
-
-        return (
-          <button
-            type="button"
-            onClick={() => {
-              if (messagesContainerRef.current) {
-                messagesContainerRef.current.scrollTo({
-                  top: messagesContainerRef.current.scrollHeight,
-                  behavior: 'smooth'
-                });
-              }
-            }}
-            className="w-full px-3 py-1.5 bg-slate-900/95 border-t border-slate-800/90 flex items-center justify-between gap-2 text-left shrink-0 cursor-pointer hover:bg-slate-800/80 transition-colors"
-            title="Ir al último mensaje"
-          >
-            <div className="flex items-center gap-1.5 min-w-0 flex-1">
-              <span className="text-[10px] font-black text-pink-400 shrink-0">
-                Último · {lastLabel}:
-              </span>
-              <span className="text-[11px] text-slate-300 truncate">
-                {cleanLastText}
-              </span>
-            </div>
-            <span className="text-[10px] font-mono text-slate-500 shrink-0">
-              {lastMsg.timestamp}
-            </span>
-          </button>
-        );
-      })()}
 
       {/* Preview de hasta 10 fotos adjuntas antes de enviar con opción "Ver una sola vez" */}
       {attachedPhotos.length > 0 && (
@@ -2284,6 +2263,11 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
               rows={1}
               placeholder={`Mensaje para ${contact.name.split(' ')[0]}...`}
               value={inputMessage}
+              onFocus={() => {
+                scrollChatToBottom(true);
+                window.setTimeout(() => scrollChatToBottom(true), 120);
+                window.setTimeout(() => scrollChatToBottom(true), 320);
+              }}
               onChange={(e) => {
                 const val = e.target.value;
                 setInputMessage(val);

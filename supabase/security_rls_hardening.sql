@@ -3,7 +3,7 @@
 -- ============================================================================
 -- Cómo aplicar:
 --   1. En Supabase Dashboard -> Authentication -> Providers -> Email:
---      Desactiva "Confirm email" (para que el login interno @burbuja.internal
+--      Desactiva "Confirm email" (para que el login interno @burbuja.app
 --      emita JWT de inmediato sin pedir correo electrónico real).
 --   2. En Supabase Dashboard -> SQL Editor -> New Query:
 --      Pega y ejecuta TODO este script. Es idempotente (puedes re-ejecutarlo).

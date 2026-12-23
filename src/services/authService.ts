@@ -10,7 +10,7 @@ export const DEFAULT_AVATAR_SILHOUETTE = '/default-avatar.svg';
 
 function buildSyntheticAuthEmail(pin: string): string {
   const safe = (pin || 'user').toLowerCase().replace(/[^a-z0-9-]/g, '');
-  return `${safe}@burbuja.internal`;
+  return `${safe}@burbuja.app`;
 }
 
 function buildSyntheticAuthPassword(passwordHash: string): string {
@@ -960,13 +960,13 @@ export const authService = {
 
       if (session?.user?.id) {
         // Sesión JWT real activa: verificar que el PIN en localStorage coincida con el dueño del JWT
-        const { data: ownerProfile } = await supabase
+        const { data: ownerProfile, error: ownerErr } = await supabase
           .from('profiles')
           .select('id, pin, role')
           .eq('auth_uid', session.user.id)
           .maybeSingle();
 
-        if (ownerProfile) {
+        if (!ownerErr && ownerProfile) {
           const pinMatches =
             (ownerProfile.pin || '').toUpperCase().trim() === (savedUser.pin || '').toUpperCase().trim();
           if (!pinMatches) {
@@ -979,23 +979,8 @@ export const authService = {
         }
       }
 
-      // Si no hay JWT aún (migración previa a activar RLS), verificar si RLS ya está activo:
-      // si una consulta simple a profiles falla por RLS o devuelve 0 filas para este usuario, exigir re-login
-      const { data: probeRow, error: probeErr } = await supabase
-        .from('profiles')
-        .select('id, pin, role')
-        .eq('pin', savedUser.pin)
-        .maybeSingle();
-
-      if (probeErr) {
-        // RLS bloqueó la consulta sin JWT: forzar re-login para emitir JWT real
-        return { valid: false, verifiedSuperadmin: false };
-      }
-
-      if (!probeRow && savedUser.id !== 'superadmin-root') {
-        return { valid: false, verifiedSuperadmin: false };
-      }
-
+      // Si todavía no se ha ejecutado security_rls_hardening.sql o no hay JWT activo,
+      // NO expulsar al usuario que acaba de iniciar sesión (evita bucles de login).
       return {
         valid: true,
         verifiedSuperadmin: this.isSuperadmin(savedUser)

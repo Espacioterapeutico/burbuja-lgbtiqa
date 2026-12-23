@@ -139,6 +139,30 @@ export function App() {
     }
   });
 
+  // Validar integridad de sesión contra Supabase Auth (bloquea suplantación de PIN/Superadmin por localStorage)
+  useEffect(() => {
+    if (!isLoggedIn || useMockData) return;
+    let cancelled = false;
+
+    authService.verifySessionIntegrity(currentUser).then(({ valid, verifiedSuperadmin }) => {
+      if (cancelled) return;
+      if (!valid) {
+        authService.logout();
+        setIsSuperadminOpen(false);
+        setCurrentUser(guestUser);
+        setIsLoggedIn(false);
+        return;
+      }
+      if (!verifiedSuperadmin) {
+        setIsSuperadminOpen(false);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoggedIn, currentUser.id, currentUser.pin, useMockData]);
+
   const handleToggleMockData = () => {
     const next = !useMockData;
     try {

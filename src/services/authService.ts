@@ -3,8 +3,59 @@ import type { UserProfile } from '../types';
 import { encodeStatusForDb } from '../components/StatusBadge';
 
 export const SUPERADMIN_PIN = 'BL-94X7A';
-export const SUPERADMIN_DEFAULT_PASS = 'Admin2026*';
+// Hash de respaldo únicamente para compatibilidad previa a ejecutar security_rls_hardening.sql
+// (La contraseña real nunca se almacena en texto plano en el código del frontend)
+const SUPERADMIN_LEGACY_HASH = 'pw_9b6f0895';
 export const DEFAULT_AVATAR_SILHOUETTE = '/default-avatar.svg';
+
+function buildSyntheticAuthEmail(pin: string): string {
+  const safe = (pin || 'user').toLowerCase().replace(/[^a-z0-9-]/g, '');
+  return `${safe}@burbuja.internal`;
+}
+
+function buildSyntheticAuthPassword(passwordHash: string): string {
+  return `BurbujaJWT!${passwordHash}#2026`;
+}
+
+// Emite o renueva un JWT real de Supabase Auth para que RLS valide auth.uid() en el servidor
+async function ensureSupabaseAuthSession(
+  pin: string,
+  passwordHash: string,
+  profileId?: string
+): Promise<string | null> {
+  try {
+    const email = buildSyntheticAuthEmail(pin);
+    const password = buildSyntheticAuthPassword(passwordHash);
+
+    let { data, error } = await supabase.auth.signInWithPassword({ email, password });
+
+    if (error || !data?.session) {
+      // Primera vez que esta cuenta migra a Supabase Auth JWT
+      const signUpRes = await supabase.auth.signUp({
+        email,
+        password,
+        options: { data: { pin: pin.toUpperCase() } }
+      });
+      if (signUpRes.data?.session) {
+        data = signUpRes.data as any;
+        error = null;
+      }
+    }
+
+    const authUid = data?.session?.user?.id || null;
+    if (authUid && profileId) {
+      try {
+        await supabase.rpc('burbuja_link_auth_uid', {
+          p_profile_id: profileId,
+          p_pass_hash: passwordHash
+        });
+      } catch {}
+    }
+    return authUid;
+  } catch {
+    return null;
+  }
+}
 
 export type CollectiveCode = 'L' | 'G' | 'B' | 'T' | 'I' | 'Q' | 'A' | 'X' | 'AL';
 
@@ -176,12 +227,23 @@ export const authService = {
     const cedulaHashVal = hashCedula(cleanCedula);
     const passwordHashVal = hashPassword(params.password);
 
-    // 1. Verificar si la cédula ya está registrada en Supabase o registro local
-    const { data: existingUser } = await supabase
-      .from('profiles')
-      .select('id')
-      .ilike('cedula_hash', `${cedulaHashVal}%`)
-      .maybeSingle();
+    // 1. Verificar si la cédula ya está registrada en Supabase (vía RPC segura bajo RLS) o registro local
+    let existingUser = false;
+    try {
+      const { data: rpcExists, error: rpcErr } = await supabase.rpc('burbuja_check_cedula_exists', {
+        p_ced_hash: cedulaHashVal
+      });
+      if (!rpcErr && typeof rpcExists === 'boolean') {
+        existingUser = rpcExists;
+      } else {
+        const { data: legacyRow } = await supabase
+          .from('profiles')
+          .select('id')
+          .ilike('cedula_hash', `${cedulaHashVal}%`)
+          .maybeSingle();
+        existingUser = !!legacyRow;
+      }
+    } catch {}
 
     const localDirectory: any[] = JSON.parse(localStorage.getItem('burbuja_local_profiles') || '[]');
     const existingLocal = localDirectory.find(
@@ -195,6 +257,7 @@ export const authService = {
     // 2. Verificar código de invitación (PIN del Superadmin Fundador BL-94X7A o de otro miembro)
     let inviterName = 'Superadmin / Fundador';
     let inviterPin = SUPERADMIN_PIN;
+    let inviterIdToConsume: string | null = null;
 
     const isFounderCode =
       cleanReferral === SUPERADMIN_PIN ||
@@ -202,31 +265,45 @@ export const authService = {
       cleanReferral === 'BL-FUNDADOR';
 
     if (!isFounderCode) {
-      const { data: inviter } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('pin', cleanReferral)
-        .maybeSingle();
-
-      const localInviter = localDirectory.find((p) => p.pin === cleanReferral);
-      const targetInviter = inviter || localInviter;
-
-      if (!targetInviter) {
-        throw new Error('El PIN de invitación ingresado no existe en la red.');
+      let rpcHandled = false;
+      try {
+        const { data: refRes, error: refErr } = await supabase.rpc('burbuja_check_referral', {
+          p_pin: cleanReferral
+        });
+        if (!refErr && refRes && typeof refRes === 'object') {
+          rpcHandled = true;
+          if (!refRes.valid) {
+            throw new Error(refRes.error || 'El PIN de invitación ingresado no es válido.');
+          }
+          inviterName = refRes.inviter_name;
+          inviterPin = refRes.inviter_pin;
+          inviterIdToConsume = refRes.inviter_id || null;
+        }
+      } catch (e: any) {
+        if (rpcHandled) throw e;
       }
 
-      if (targetInviter.invitations_remaining <= 0) {
-        throw new Error('Ese código de invitación ya no tiene pases disponibles.');
-      }
-
-      inviterName = targetInviter.name;
-      inviterPin = targetInviter.pin;
-
-      if (inviter) {
-        await supabase
+      if (!rpcHandled) {
+        const { data: inviter } = await supabase
           .from('profiles')
-          .update({ invitations_remaining: Math.max(0, inviter.invitations_remaining - 1) })
-          .eq('id', inviter.id);
+          .select('*')
+          .eq('pin', cleanReferral)
+          .maybeSingle();
+
+        const localInviter = localDirectory.find((p) => p.pin === cleanReferral);
+        const targetInviter = inviter || localInviter;
+
+        if (!targetInviter) {
+          throw new Error('El PIN de invitación ingresado no existe en la red.');
+        }
+
+        if (targetInviter.invitations_remaining <= 0) {
+          throw new Error('Ese código de invitación ya no tiene pases disponibles.');
+        }
+
+        inviterName = targetInviter.name;
+        inviterPin = targetInviter.pin;
+        if (inviter) inviterIdToConsume = inviter.id;
       }
     }
 
@@ -257,6 +334,9 @@ export const authService = {
     // cedulaHashVal::passwordHashVal::cleanEmail::q1Safe::a1Hash::q2Safe::a2Hash::birthDate
     const combinedAuthHash = `${cedulaHashVal}::${passwordHashVal}::${cleanEmail}::${q1Safe}::${a1Hash}::${q2Safe}::${a2Hash}::${cleanBirthDate}`;
 
+    // Crear sesión JWT real en Supabase Auth antes de insertar el perfil (requerido por RLS)
+    const createdAuthUid = await ensureSupabaseAuthSession(newPin, passwordHashVal);
+
     const profileData: Record<string, any> = {
       id: `u-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       name: params.name.trim(),
@@ -275,7 +355,8 @@ export const authService = {
       reputation_score: 100,
       radar_visible: false,
       city: 'En tu cercanía',
-      is_enabled: false
+      is_enabled: false,
+      ...(createdAuthUid ? { auth_uid: createdAuthUid } : {})
     };
 
     // Intentamos guardar con columnas de seguridad dedicadas
@@ -293,12 +374,36 @@ export const authService = {
 
     if (insertErr) {
       // Si la tabla no tiene aún las columnas dedicadas, insertar base (lleva todo en cedula_hash)
+      const { auth_uid: _ignoreUid, ...legacyProfileData } = profileData;
       const { error: fallbackErr } = await supabase
         .from('profiles')
-        .insert([profileData]);
+        .insert([createdAuthUid ? profileData : legacyProfileData]);
       if (fallbackErr) {
         console.warn('Aviso al insertar en Supabase (guardando respaldo local):', fallbackErr.message);
       }
+    }
+
+    // Descontar 1 pase del invitador de forma segura vía RPC
+    if (inviterIdToConsume) {
+      try {
+        const { error: consumeErr } = await supabase.rpc('burbuja_consume_referral', {
+          p_inviter_id: inviterIdToConsume
+        });
+        if (consumeErr) {
+          // Fallback previo a RLS
+          const { data: invRow } = await supabase
+            .from('profiles')
+            .select('invitations_remaining')
+            .eq('id', inviterIdToConsume)
+            .maybeSingle();
+          if (invRow) {
+            await supabase
+              .from('profiles')
+              .update({ invitations_remaining: Math.max(0, (invRow.invitations_remaining || 1) - 1) })
+              .eq('id', inviterIdToConsume);
+          }
+        }
+      } catch {}
     }
 
     // Enviar solicitud automática de aceptación al dueño del PIN (dispara push FCM vía Webhook)
@@ -361,7 +466,7 @@ export const authService = {
     return userProfile;
   },
 
-  // LOGIN POR PIN O CÉDULA + CONTRASEÑA
+  // LOGIN POR PIN O CÉDULA + CONTRASEÑA (CON VERIFICACIÓN EN SERVIDOR + JWT SUPABASE AUTH)
   async loginWithPin(identifierInput: string, passwordInput: string): Promise<UserProfile> {
     const cleanPin = normalizePin(identifierInput);
     const cedHash = hashCedula(identifierInput);
@@ -372,11 +477,81 @@ export const authService = {
       throw new Error('Por favor ingresa tu contraseña.');
     }
 
-    // 1. Verificar si es la cuenta exclusiva del Superadmin / Fundador
+    const inputPassHash = hashPassword(cleanPass);
+
+    // 1. Camino seguro principal: verificar credenciales en servidor mediante RPC (funciona con RLS estricto)
+    try {
+      const { data: rpcRes, error: rpcErr } = await supabase.rpc('burbuja_verify_login', {
+        p_pin: cleanPin,
+        p_ced_hash: cedHash,
+        p_ced_hash_legacy: cedHashLeg,
+        p_pass_hash: inputPassHash
+      });
+
+      if (!rpcErr && rpcRes && typeof rpcRes === 'object') {
+        if (!rpcRes.ok) {
+          throw new Error(rpcRes.error || 'Credenciales incorrectas.');
+        }
+
+        const p = rpcRes.profile;
+        const userProfile: UserProfile = {
+          id: p.id,
+          name: p.name,
+          pronouns: p.pronouns,
+          avatar: p.avatar,
+          pin: p.pin,
+          referredByPin: p.referred_by_pin,
+          referredByName: p.referred_by_name,
+          status: p.status as any,
+          personalMessage: p.personal_message,
+          currentSong: p.current_song,
+          allowWhatsAppBridge: p.allow_whatsapp_bridge,
+          whatsAppNumber: p.whatsapp_number,
+          invitationsRemaining: p.invitations_remaining,
+          reputationScore: p.reputation_score,
+          radarVisible: p.radar_visible,
+          city: p.city,
+          birthDate: p.birth_date || undefined,
+          isEnabled: p.is_enabled !== false
+        };
+
+        await ensureSupabaseAuthSession(userProfile.pin, inputPassHash, userProfile.id);
+
+        try {
+          localStorage.setItem('burbuja_user', JSON.stringify(userProfile));
+        } catch {}
+
+        return userProfile;
+      }
+    } catch (e: any) {
+      // Si la RPC respondió con error explícito de credenciales, propagarlo
+      if (
+        e?.message &&
+        (e.message.includes('Contraseña') || e.message.includes('No se encontró') || e.message.includes('Credenciales'))
+      ) {
+        throw e;
+      }
+    }
+
+    // 2. Respaldo compatible mientras aún no se haya ejecutado security_rls_hardening.sql
     if (cleanPin === SUPERADMIN_PIN) {
-      if (cleanPass !== SUPERADMIN_DEFAULT_PASS) {
+      const { data: adminRow } = await supabase
+        .from('profiles')
+        .select('cedula_hash')
+        .eq('id', 'superadmin-root')
+        .maybeSingle();
+
+      const storedAdminHash =
+        adminRow?.cedula_hash && adminRow.cedula_hash.includes('::')
+          ? adminRow.cedula_hash.split('::')[1]
+          : SUPERADMIN_LEGACY_HASH;
+
+      if (inputPassHash !== storedAdminHash) {
         throw new Error('Contraseña de Superadmin incorrecta.');
       }
+
+      await ensureSupabaseAuthSession(SUPERADMIN_PIN, inputPassHash, 'superadmin-root');
+
       try {
         localStorage.setItem('burbuja_user', JSON.stringify(SUPERADMIN_PROFILE));
       } catch {}
@@ -387,7 +562,7 @@ export const authService = {
           pronouns: 'Sistema',
           avatar: SUPERADMIN_PROFILE.avatar,
           pin: SUPERADMIN_PIN,
-          cedula_hash: 'superadmin-auth',
+          cedula_hash: `superadmin-auth::${storedAdminHash}`,
           status: 'disponible',
           personal_message: 'Canal oficial de la Burbuja 🫧',
           city: 'Barquisimeto',
@@ -397,14 +572,14 @@ export const authService = {
       return SUPERADMIN_PROFILE;
     }
 
-    // 2. Buscar cuenta por PIN en Supabase o almacenamiento local
+    // 3. Buscar cuenta por PIN en Supabase o almacenamiento local
     let { data: profile } = await supabase
       .from('profiles')
       .select('*')
       .eq('pin', cleanPin)
       .maybeSingle();
 
-    // 3. Si no se encontró por PIN, buscar por Cédula (hash normalizado o legacy)
+    // 4. Si no se encontró por PIN, buscar por Cédula (hash normalizado o legacy)
     if (!profile && cedHash.length >= 5) {
       const { data: byCed } = await supabase
         .from('profiles')
@@ -438,7 +613,6 @@ export const authService = {
     }
 
     // Verificar contraseña
-    const inputPassHash = hashPassword(cleanPass);
     const storedCedulaField: string = found.cedula_hash || '';
     const storedPassHash =
       found.password_hash ||
@@ -468,6 +642,8 @@ export const authService = {
       birthDate: storedCedulaField.includes('::') ? (storedCedulaField.split('::')[7] || undefined) : undefined,
       isEnabled: found.is_enabled !== false
     };
+
+    await ensureSupabaseAuthSession(userProfile.pin, inputPassHash, userProfile.id);
 
     try {
       localStorage.setItem('burbuja_user', JSON.stringify(userProfile));
@@ -769,10 +945,73 @@ export const authService = {
     } catch {}
   },
 
-  // CERRAR SESIÓN
+  // VERIFICAR INTEGRIDAD DE SESIÓN CONTRA SUPABASE AUTH (EVITA SUPLANTACIÓN EN localStorage)
+  async verifySessionIntegrity(savedUser: UserProfile | null): Promise<{
+    valid: boolean;
+    verifiedSuperadmin: boolean;
+  }> {
+    if (!savedUser || !savedUser.pin || savedUser.id === 'guest') {
+      return { valid: false, verifiedSuperadmin: false };
+    }
+
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const session = sessionData?.session;
+
+      if (session?.user?.id) {
+        // Sesión JWT real activa: verificar que el PIN en localStorage coincida con el dueño del JWT
+        const { data: ownerProfile } = await supabase
+          .from('profiles')
+          .select('id, pin, role')
+          .eq('auth_uid', session.user.id)
+          .maybeSingle();
+
+        if (ownerProfile) {
+          const pinMatches =
+            (ownerProfile.pin || '').toUpperCase().trim() === (savedUser.pin || '').toUpperCase().trim();
+          if (!pinMatches) {
+            // Alguien alteró localStorage para hacerse pasar por otro PIN (ej. Superadmin)
+            return { valid: false, verifiedSuperadmin: false };
+          }
+          const isRealSuperadmin =
+            ownerProfile.role === 'superadmin' || ownerProfile.id === 'superadmin-root';
+          return { valid: true, verifiedSuperadmin: isRealSuperadmin };
+        }
+      }
+
+      // Si no hay JWT aún (migración previa a activar RLS), verificar si RLS ya está activo:
+      // si una consulta simple a profiles falla por RLS o devuelve 0 filas para este usuario, exigir re-login
+      const { data: probeRow, error: probeErr } = await supabase
+        .from('profiles')
+        .select('id, pin, role')
+        .eq('pin', savedUser.pin)
+        .maybeSingle();
+
+      if (probeErr) {
+        // RLS bloqueó la consulta sin JWT: forzar re-login para emitir JWT real
+        return { valid: false, verifiedSuperadmin: false };
+      }
+
+      if (!probeRow && savedUser.id !== 'superadmin-root') {
+        return { valid: false, verifiedSuperadmin: false };
+      }
+
+      return {
+        valid: true,
+        verifiedSuperadmin: this.isSuperadmin(savedUser)
+      };
+    } catch {
+      return { valid: true, verifiedSuperadmin: this.isSuperadmin(savedUser) };
+    }
+  },
+
+  // CERRAR SESIÓN (BORRA localStorage Y REVOCA JWT DE SUPABASE AUTH)
   logout() {
     try {
       localStorage.removeItem('burbuja_user');
+    } catch {}
+    try {
+      supabase.auth.signOut().catch(() => {});
     } catch {}
   }
 };
